@@ -1,10 +1,12 @@
 import { zValidator } from '@hono/zod-validator';
 import { Hono } from 'hono';
 import { sql } from 'kysely';
-import { AdminSettingsUpdateSchema } from '../../shared/schemas';
+import { AdminSettingsUpdateSchema, ReconcileRequestSchema } from '../../shared/schemas';
 import { createDb } from '../db';
 import type { AppEnv } from '../env';
 import { adminGuard } from '../lib/auth';
+import { migrateLegacyUploadRecords } from '../lib/migration';
+import { cleanupOrphanR2Keys, reconcileR2Storage } from '../lib/r2';
 import { getAnonConfig, updateAnonConfig } from '../lib/settings';
 
 export const adminSettingsRoutes = new Hono<AppEnv>()
@@ -91,4 +93,17 @@ export const adminSettingsRoutes = new Hono<AppEnv>()
       activeLivesCount: Number(activeLivesCount?.count ?? 0),
       activePipesCount: Number(activePipesCount?.count ?? 0),
     });
+  })
+  .post('/migrate-legacy', async (c) => {
+    const report = await migrateLegacyUploadRecords(c.env);
+    return c.json(report);
+  })
+  .post('/reconcile', zValidator('json', ReconcileRequestSchema), async (c) => {
+    const body = c.req.valid('json');
+    if (body.mode === 'scan') {
+      const report = await reconcileR2Storage(c.env);
+      return c.json({ mode: 'scan' as const, report });
+    }
+    const result = await cleanupOrphanR2Keys(c.env, body.keys ?? []);
+    return c.json({ mode: 'cleanup' as const, deletedCount: result.deletedCount });
   });

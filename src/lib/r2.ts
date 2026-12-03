@@ -1,4 +1,6 @@
 import type { R2Bucket, R2UploadedPart } from '@cloudflare/workers-types';
+import { createDb } from '../db';
+import type { Env } from '../env';
 
 export type ParsedRange =
   | { valid: true; hasRange: false; start: 0; end: number }
@@ -138,4 +140,96 @@ export async function streamR2Part(
     partNumber,
     fixed as unknown as Parameters<typeof mpu.uploadPart>[1]
   );
+}
+
+export interface ReconcileOrphanItem {
+  key: string;
+  size: number;
+  uploadedAt: number;
+}
+
+export interface ReconcileScanReport {
+  totalR2Objects: number;
+  totalR2Bytes: number;
+  totalKnownKeys: number;
+  orphanKeys: ReconcileOrphanItem[];
+  orphanBytes: number;
+  missingInR2: string[];
+}
+
+async function getAllKnownR2Keys(env: Env): Promise<Set<string>> {
+  const db = createDb(env.DB);
+  const [fileRows, liveRows, pipeRows] = await Promise.all([
+    db.selectFrom('file_items').select('r2_key').execute(),
+    db
+      .selectFrom('live_sessions')
+      .select('chat_r2_key')
+      .where('chat_r2_key', 'is not', null)
+      .execute(),
+    db
+      .selectFrom('pipes')
+      .select('r2_key')
+      .where('r2_key', 'is not', null)
+      .execute(),
+  ]);
+
+  const known = new Set<string>();
+  for (const r of fileRows) known.add(r.r2_key);
+  for (const r of liveRows) if (r.chat_r2_key) known.add(r.chat_r2_key);
+  for (const r of pipeRows) if (r.r2_key) known.add(r.r2_key);
+  return known;
+}
+
+export async function reconcileR2Storage(env: Env): Promise<ReconcileScanReport> {
+  const knownKeys = await getAllKnownR2Keys(env);
+  const foundR2Keys = new Set<string>();
+  const orphanKeys: ReconcileOrphanItem[] = [];
+  let totalR2Objects = 0;
+  let totalR2Bytes = 0;
+  let orphanBytes = 0;
+
+  let cursor: string | undefined;
+  do {
+    const page = await env.MY_BUCKET.list({ cursor, limit: 1000 });
+    for (const obj of page.objects) {
+      totalR2Objects += 1;
+      totalR2Bytes += obj.size;
+      foundR2Keys.add(obj.key);
+      if (!knownKeys.has(obj.key)) {
+        orphanKeys.push({
+          key: obj.key,
+          size: obj.size,
+          uploadedAt: obj.uploaded.getTime(),
+        });
+        orphanBytes += obj.size;
+      }
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+
+  const missingInR2: string[] = [];
+  for (const k of knownKeys) {
+    if (!foundR2Keys.has(k)) {
+      missingInR2.push(k);
+    }
+  }
+
+  return {
+    totalR2Objects,
+    totalR2Bytes,
+    totalKnownKeys: knownKeys.size,
+    orphanKeys,
+    orphanBytes,
+    missingInR2,
+  };
+}
+
+export async function cleanupOrphanR2Keys(
+  env: Env,
+  candidateKeys: string[]
+): Promise<{ deletedCount: number }> {
+  const knownKeys = await getAllKnownR2Keys(env);
+  const safeOrphans = candidateKeys.filter((k) => k && !knownKeys.has(k));
+  const deletedCount = await deleteR2Keys(env.MY_BUCKET, safeOrphans);
+  return { deletedCount };
 }

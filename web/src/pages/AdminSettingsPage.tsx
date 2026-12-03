@@ -1,8 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CloudUpload, Radio, RotateCcw } from 'lucide-react';
+import { CloudUpload, Database, HardDrive, Radio, RotateCcw, SearchCheck, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import type { AnonQuotaConfig } from '@shared/schemas';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -202,6 +213,72 @@ export function AdminSettingsPage() {
     },
   });
 
+  const [migrationResult, setMigrationResult] = useState<{
+    legacyTableFound: boolean;
+    migratedRecords: number;
+    skippedRecords: number;
+    migratedFiles: number;
+    totalBytesMigrated: number;
+  } | null>(null);
+
+  const [reconcileReport, setReconcileReport] = useState<{
+    totalR2Objects: number;
+    totalR2Bytes: number;
+    totalKnownKeys: number;
+    orphanKeys: Array<{ key: string; size: number; uploadedAt: number }>;
+    orphanBytes: number;
+    missingInR2: string[];
+  } | null>(null);
+
+  const migrateMutation = useMutation({
+    mutationFn: async () => {
+      const res = await api.admin['migrate-legacy'].$post();
+      if (!res.ok) throw new Error('Migration failed');
+      return res.json();
+    },
+    onSuccess: (report) => {
+      setMigrationResult(report);
+      queryClient.invalidateQueries({ queryKey: ['admin', 'records'] });
+      queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
+      toast.success(
+        report.legacyTableFound
+          ? `迁移完成：新增 ${report.migratedRecords} 条，跳过 ${report.skippedRecords} 条`
+          : '未检测到旧版 upload_record 表'
+      );
+    },
+    onError: () => toast.error('迁移执行失败'),
+  });
+
+  const scanReconcileMutation = useMutation({
+    mutationFn: async () => {
+      const res = await api.admin.reconcile.$post({ json: { mode: 'scan' } });
+      if (!res.ok) throw new Error('Reconcile scan failed');
+      return res.json();
+    },
+    onSuccess: (data) => {
+      if (data.mode === 'scan') {
+        setReconcileReport(data.report);
+        toast.success(`对账扫描完成：发现 ${data.report.orphanKeys.length} 个孤儿对象`);
+      }
+    },
+    onError: () => toast.error('R2 对账扫描失败'),
+  });
+
+  const cleanupOrphansMutation = useMutation({
+    mutationFn: async (keys: string[]) => {
+      const res = await api.admin.reconcile.$post({ json: { mode: 'cleanup', keys } });
+      if (!res.ok) throw new Error('Cleanup failed');
+      return res.json();
+    },
+    onSuccess: (data) => {
+      if (data.mode === 'cleanup') {
+        toast.success(`已清理 ${data.deletedCount} 个 R2 孤儿对象`);
+        scanReconcileMutation.mutate();
+      }
+    },
+    onError: () => toast.error('清理孤儿对象失败'),
+  });
+
   const data = settingsQuery.data;
 
   return (
@@ -209,7 +286,7 @@ export function AdminSettingsPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">系统与匿名配额配置</h1>
         <p className="text-sm text-muted-foreground">
-          控制访客匿名投递与匿名创建 HTTP Pipe 的开关、流量配额及开放时间窗。
+          控制访客匿名投递与匿名创建 HTTP Pipe 的开关、流量配额、旧版数据迁移及 R2 全量对账。
         </p>
       </div>
 
@@ -241,6 +318,153 @@ export function AdminSettingsPage() {
           </CardContent>
         </Card>
       )}
+
+      {/* Phase 5 Tools: Legacy Migration & R2 Reconciliation */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card data-testid="legacy-migration-card">
+          <CardHeader>
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <Database className="h-4 w-4" />
+              </div>
+              <div>
+                <CardTitle className="text-base">旧版数据一键迁移</CardTitle>
+                <CardDescription>
+                  幂等读取旧版 upload_record 表，免拷贝复用原 R2 对象并转换纯文本记录。
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {migrationResult ? (
+              <div
+                data-testid="legacy-migration-result"
+                className="rounded-xl border bg-muted/30 p-3 text-xs space-y-1"
+              >
+                <p>
+                  旧表状态：{migrationResult.legacyTableFound ? '已检测到 upload_record' : '未发现旧表'}
+                </p>
+                <p>
+                  新增迁移：{migrationResult.migratedRecords} 条记录 /{' '}
+                  {migrationResult.migratedFiles} 个文件（{formatBytes(migrationResult.totalBytesMigrated)}）
+                </p>
+                <p>幂等跳过：{migrationResult.skippedRecords} 条已存在记录</p>
+              </div>
+            ) : null}
+
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                disabled={migrateMutation.isPending}
+                onClick={() => migrateMutation.mutate()}
+                data-testid="run-legacy-migration"
+                className="gap-1.5"
+              >
+                <Database className="h-4 w-4" />
+                {migrateMutation.isPending ? '迁移中...' : '一键迁移旧数据'}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card data-testid="r2-reconcile-card">
+          <CardHeader>
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <HardDrive className="h-4 w-4" />
+              </div>
+              <div>
+                <CardTitle className="text-base">R2 存储全量对账</CardTitle>
+                <CardDescription>
+                  遍历 R2 存储桶与 D1 账本（文件 + Live 讨论区 + Pipe 归档）比对，识别并按确认清理孤儿对象。
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {reconcileReport ? (
+              <div
+                data-testid="r2-reconcile-report"
+                className="rounded-xl border bg-muted/30 p-3 text-xs space-y-2"
+              >
+                <div className="flex flex-wrap gap-3">
+                  <span>R2 实际对象：{reconcileReport.totalR2Objects} ({formatBytes(reconcileReport.totalR2Bytes)})</span>
+                  <span>D1 已知 Key：{reconcileReport.totalKnownKeys}</span>
+                  <span>
+                    孤儿对象：{reconcileReport.orphanKeys.length} ({formatBytes(reconcileReport.orphanBytes)})
+                  </span>
+                </div>
+                {reconcileReport.orphanKeys.length > 0 ? (
+                  <div className="max-h-32 overflow-y-auto space-y-1 border-t pt-2 font-mono">
+                    {reconcileReport.orphanKeys.map((item) => (
+                      <div key={item.key} className="flex justify-between gap-2">
+                        <span className="truncate">{item.key}</span>
+                        <span className="shrink-0 text-muted-foreground">{formatBytes(item.size)}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-emerald-600 dark:text-emerald-400">
+                    账本完全一致，未发现无主孤儿对象。
+                  </p>
+                )}
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={scanReconcileMutation.isPending}
+                onClick={() => scanReconcileMutation.mutate()}
+                data-testid="scan-r2-reconcile"
+                className="gap-1.5"
+              >
+                <SearchCheck className="h-4 w-4" />
+                {scanReconcileMutation.isPending ? '扫描中...' : '扫描对账'}
+              </Button>
+
+              {reconcileReport && reconcileReport.orphanKeys.length > 0 ? (
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      disabled={cleanupOrphansMutation.isPending}
+                      data-testid="cleanup-r2-orphans"
+                      className="gap-1.5"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      清理孤儿对象 ({reconcileReport.orphanKeys.length})
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>确认清理 {reconcileReport.orphanKeys.length} 个孤儿对象？</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        将永久删除 D1 账本中未登记的 {formatBytes(reconcileReport.orphanBytes)} R2 对象。
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>取消</AlertDialogCancel>
+                      <AlertDialogAction
+                        data-testid="confirm-cleanup-orphans"
+                        onClick={() =>
+                          cleanupOrphansMutation.mutate(
+                            reconcileReport.orphanKeys.map((k) => k.key)
+                          )
+                        }
+                      >
+                        确认清理
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              ) : null}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }

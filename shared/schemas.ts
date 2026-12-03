@@ -117,3 +117,8 @@ export const LiveTicketRequestSchema = z.object({
   password: z.string().optional(),
   nickname: z.string().max(40).optional(),
 });
+
+export const ReconcileRequestSchema = z.object({
+  mode: z.enum(['scan', 'cleanup']),
+  keys: z.array(z.string().min(1)).max(1000).optional(),
+});
