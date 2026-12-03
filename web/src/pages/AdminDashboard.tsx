@@ -1,6 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
-import { Activity, Database, FileText, FolderKanban, HardDrive, Radio } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Activity, FileText, FolderKanban, HardDrive, Radio } from 'lucide-react';
 import { Link } from 'wouter';
+import { UploadComposer } from '@/components/drop/UploadComposer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -14,6 +15,8 @@ interface AdminDashboardProps {
 }
 
 export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardProps) {
+  const queryClient = useQueryClient();
+
   const statsQuery = useQuery({
     queryKey: ['admin', 'stats'],
     queryFn: async () => {
@@ -31,10 +34,13 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
         <div>
           <h1 className="text-2xl font-bold tracking-tight">控制台概览</h1>
           <p className="text-sm text-muted-foreground">
-            全量 R2 存储账本统计与模块快速入口
+            全量 R2 存储账本统计与快速投递面板
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link href="/admin/drops">管理全部文件</Link>
+          </Button>
           <Button asChild variant="outline" size="sm">
             <Link href="/admin/settings">匿名与系统配置</Link>
           </Button>
@@ -54,7 +60,7 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
               </Button>
             </div>
             <CardDescription>
-              来自 PWA Share Target 的文本与文件已就绪，将在 Drop 上传器中自动预填。
+              来自 PWA Share Target 的文本与文件已自动预填至下方上传面板。
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
@@ -83,7 +89,7 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
             <HardDrive className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold tabular-nums">
+            <div className="text-2xl font-bold tabular-nums" data-testid="stat-total-bytes">
               {stats ? formatBytes(stats.totalBytes) : '—'}
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
@@ -98,7 +104,7 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
             <FolderKanban className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold tabular-nums">
+            <div className="text-2xl font-bold tabular-nums" data-testid="stat-active-records">
               {stats ? stats.activeRecordsCount : '—'}
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
@@ -138,17 +144,15 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
         </Card>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Database className="h-4 w-4 text-primary" />
-            架构基座状态
-          </CardTitle>
-          <CardDescription>
-            Phase 1 基座已就绪：D1 核心表、Kysely 类型安全查询、Cookie/Bearer/X-Password 鉴权与静态站沙盒隔离已启用。
-          </CardDescription>
-        </CardHeader>
-      </Card>
+      <UploadComposer
+        isAdmin={true}
+        pendingShare={pendingShare}
+        onClearShare={onClearShare}
+        onUploaded={() => {
+          queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
+          queryClient.invalidateQueries({ queryKey: ['admin', 'records'] });
+        }}
+      />
     </div>
   );
 }

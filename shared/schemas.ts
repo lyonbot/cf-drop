@@ -53,3 +53,52 @@ export type AdminSettingsResponse = z.infer<typeof AdminSettingsResponseSchema>;
 
 export const EditorTypeSchema = z.enum(['markdown', 'tldraw', 'drawio']);
 export type EditorType = z.infer<typeof EditorTypeSchema>;
+
+export const UploadInitFileSchema = z.object({
+  relativePath: z.string().min(1),
+  sizeBytes: z.number().int().nonnegative(),
+  mimeType: z.string().optional(),
+});
+
+export const UploadInitRequestSchema = z.object({
+  note: z.string().max(10000).optional(),
+  isPublic: z.boolean().optional(),
+  files: z.array(UploadInitFileSchema).min(1).max(2000),
+});
+
+export const UploadCompletePartSchema = z.object({
+  partNumber: z.number().int().positive(),
+  etag: z.string().min(1),
+});
+
+export const UploadCompleteFileSchema = z.object({
+  fileId: z.string().min(1),
+  parts: z.array(UploadCompletePartSchema),
+});
+
+export const UploadCompleteRequestSchema = z.object({
+  recordId: z.string().min(1),
+  uploadToken: z.string().optional(),
+  files: z.array(UploadCompleteFileSchema),
+});
+
+export const UploadAbortRequestSchema = z.object({
+  recordId: z.string().min(1),
+  uploadToken: z.string().optional(),
+});
+
+export const UploadTextRequestSchema = z.object({
+  text: z.string().min(1),
+  filename: z.string().max(255).optional(),
+  note: z.string().max(10000).optional(),
+  isPublic: z.boolean().optional(),
+});
+
+export const RecordPatchSchema = z.object({
+  isPublic: z.boolean().optional(),
+  note: z.string().max(10000).optional(),
+});
+
+export const BatchDeleteSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1).max(200),
+});

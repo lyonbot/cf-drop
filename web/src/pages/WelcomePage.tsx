@@ -1,16 +1,9 @@
-import {
-  ArrowRight,
-  ClipboardPaste,
-  CloudUpload,
-  FileText,
-  Lock,
-  Radio,
-  ShieldCheck,
-  Sparkles,
-} from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ArrowRight, FileText, Lock, Radio, ShieldCheck, Sparkles } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useLocation } from 'wouter';
 import type { PublicConfig } from '@shared/schemas';
+import { UploadComposer } from '@/components/drop/UploadComposer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -30,6 +23,7 @@ export function WelcomePage({
   onClearShare,
   onOpenLogin,
 }: WelcomePageProps) {
+  const queryClient = useQueryClient();
   const [, navigate] = useLocation();
   const [pipeName, setPipeName] = useState('');
 
@@ -49,7 +43,6 @@ export function WelcomePage({
 
   return (
     <div className="space-y-8 py-4">
-      {/* Hero Banner */}
       <section className="relative overflow-hidden rounded-2xl border bg-card p-6 shadow-xs sm:p-8">
         <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-3 max-w-2xl">
@@ -82,7 +75,6 @@ export function WelcomePage({
         </div>
       </section>
 
-      {/* Pending PWA Share Target banner when guest arrived via /api/share_target/ */}
       {pendingShare ? (
         <Card className="border-primary/40 bg-primary/5" data-testid="pending-share-banner">
           <CardHeader className="pb-3">
@@ -97,7 +89,7 @@ export function WelcomePage({
             </div>
             <CardDescription>
               {showAnonDrop
-                ? '匿名投递已开启，可直接提交或登录后保存至管理员空间。'
+                ? '匿名投递已开启，已自动填入下方上传器，可直接投递或登录保存至管理员空间。'
                 : '当前实例未开启匿名上传，请先登录管理员账号以继续上传暂存内容。'}
             </CardDescription>
           </CardHeader>
@@ -130,48 +122,38 @@ export function WelcomePage({
         </Card>
       ) : null}
 
-      {/* Dynamic Anonymous Entry Cards */}
       {hasAnyAnon ? (
-        <div className="grid gap-6 md:grid-cols-2">
+        <div className="space-y-6">
           {showAnonDrop ? (
-            <Card data-testid="anon-drop-card" className="flex flex-col justify-between transition-shadow hover:shadow-md">
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                    <CloudUpload className="h-5 w-5" />
-                  </div>
-                  <Badge variant="secondary">匿名投递开放中</Badge>
-                </div>
-                <CardTitle className="pt-3 text-lg">匿名文件 / 文本投递</CardTitle>
-                <CardDescription>
-                  支持点击选文件、拖拽文件夹或全局 Ctrl/Cmd + V 粘贴文本与图片。投递后仅返回本次分享链接，历史记录严格保密。
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="flex flex-col items-center justify-center rounded-xl border border-dashed bg-muted/40 px-4 py-8 text-center">
-                  <ClipboardPaste className="mb-2 h-6 w-6 text-muted-foreground" />
-                  <p className="text-sm font-medium">拖拽文件到此处或使用上传面板</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    10MB 分片流式上传 · 单向投递不可枚举
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
+            <div data-testid="anon-drop-card">
+              <UploadComposer
+                isAdmin={false}
+                pendingShare={pendingShare}
+                onClearShare={onClearShare}
+                onUploaded={() => {
+                  queryClient.invalidateQueries({ queryKey: ['public', 'config'] });
+                }}
+              />
+            </div>
           ) : null}
 
           {showAnonPipe ? (
-            <Card data-testid="anon-pipe-card" className="flex flex-col justify-between transition-shadow hover:shadow-md">
+            <Card data-testid="anon-pipe-card" className="transition-shadow hover:shadow-md">
               <CardHeader>
                 <div className="flex items-center justify-between">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                    <Radio className="h-5 w-5" />
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                      <Radio className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <CardTitle className="text-lg">快速创建 HTTP Pipe</CardTitle>
+                      <CardDescription>
+                        输入自定义管道标识（或留空自动生成），立即进入实时字节流 Pub/Sub 控制台与 curl 终端。
+                      </CardDescription>
+                    </div>
                   </div>
                   <Badge variant="secondary">匿名 Pipe 开放中</Badge>
                 </div>
-                <CardTitle className="pt-3 text-lg">快速创建 HTTP Pipe</CardTitle>
-                <CardDescription>
-                  输入自定义管道标识（或留空自动生成），立即进入实时字节流 Pub/Sub 控制台与 curl 终端。
-                </CardDescription>
               </CardHeader>
               <CardContent>
                 <form onSubmit={handleQuickPipe} className="flex gap-2">

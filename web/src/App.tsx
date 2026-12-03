@@ -11,6 +11,7 @@ import {
   type PendingSharePayload,
 } from '@/lib/share-store';
 import { AdminDashboard } from '@/pages/AdminDashboard';
+import { AdminDropsPage } from '@/pages/AdminDropsPage';
 import { AdminSettingsPage } from '@/pages/AdminSettingsPage';
 import { PlaceholderModulePage } from '@/pages/PlaceholderModulePage';
 import { WelcomePage } from '@/pages/WelcomePage';
@@ -111,11 +112,7 @@ export function App() {
 
           <Route path="/admin/drops">
             {authenticated ? (
-              <PlaceholderModulePage
-                title="文件与文本管理"
-                description="管理分片上传、公开/私有分享、静态站与批量 Tarball 下载"
-                phase="Phase 2"
-              />
+              <AdminDropsPage />
             ) : (
               <WelcomePage
                 config={config}

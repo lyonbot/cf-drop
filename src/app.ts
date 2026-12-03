@@ -1,10 +1,20 @@
 import { Hono } from 'hono';
 import type { AppEnv } from './env';
+import { hasRawTraversalAttempt } from './lib/path';
 import { apiRoutes } from './routes/api';
 import { dropRoutes } from './routes/drop';
 
 export function createApp() {
   const app = new Hono<AppEnv>();
+
+  app.use('/f/*', async (c, next) => {
+    const rawMatch = /^https?:\/\/[^/]+([^?#]*)/i.exec(c.req.raw.url);
+    const rawPath = rawMatch ? rawMatch[1] : c.req.path;
+    if (hasRawTraversalAttempt(rawPath)) {
+      return c.text('Invalid path', 400);
+    }
+    await next();
+  });
 
   app.route('/', apiRoutes);
   app.route('/f', dropRoutes);
