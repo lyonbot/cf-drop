@@ -3,23 +3,26 @@ import {
   CloudUpload,
   Copy,
   ExternalLink,
+  Eye,
+  File as FileIcon,
   FileArchive,
+  FileCode,
+  FileImage,
   FileText,
   FolderOpen,
   Globe,
   Lock,
+  Pencil,
+  Plus,
   Trash2,
   X,
 } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
-
-const MarkdownViewer = lazy(() => import('@/components/drop/MarkdownViewer'));
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -40,11 +43,47 @@ import {
 } from '@/lib/uploader';
 import { cn } from '@/lib/utils';
 
+const MarkdownViewer = lazy(() => import('@/components/drop/MarkdownViewer'));
+
 interface UploadComposerProps {
   isAdmin: boolean;
   pendingShare?: PendingSharePayload | null;
   onClearShare?: () => void;
   onUploaded?: (result: UploadResult) => void;
+}
+
+function getFileIcon(name: string, type?: string) {
+  const lower = name.toLowerCase();
+  if (type?.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg|ico)$/.test(lower)) {
+    return FileImage;
+  }
+  if (/\.(zip|tar|gz|7z|rar)$/.test(lower)) return FileArchive;
+  if (/\.(ts|tsx|js|jsx|json|html|css|py|go|rs|sh|yaml|yml|sql|xml)$/.test(lower)) {
+    return FileCode;
+  }
+  if (/\.(md|markdown|txt|log|csv)$/.test(lower)) return FileText;
+  return FileIcon;
+}
+
+async function copyTextSafe(value: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = value;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
 }
 
 export function UploadComposer({
@@ -66,6 +105,7 @@ export function UploadComposer({
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState<UploadProgress | null>(null);
   const [result, setResult] = useState<UploadResult | null>(null);
+  const [resultWasText, setResultWasText] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -85,7 +125,6 @@ export function UploadComposer({
     setResult(null);
   }, []);
 
-  // Pre-fill from PWA Share Target if available
   useEffect(() => {
     if (!pendingShare) return;
     if (pendingShare.files.length > 0) {
@@ -105,7 +144,6 @@ export function UploadComposer({
     }
   }, [pendingShare, addStaged]);
 
-  // Global drag-drop and paste listeners
   useEffect(() => {
     let dragCounter = 0;
 
@@ -146,7 +184,7 @@ export function UploadComposer({
       if (pastedFiles.length > 0) {
         e.preventDefault();
         addStaged(pastedFiles);
-        toast.success(`已从剪贴板添加 ${pastedFiles.length} 个文件`);
+        toast.success(`已添加 ${pastedFiles.length} 个剪贴板文件`);
         return;
       }
 
@@ -154,9 +192,16 @@ export function UploadComposer({
         const plain = e.clipboardData?.getData('text/plain');
         if (plain && plain.trim()) {
           e.preventDefault();
-          setTextBody(plain);
+          setTextBody((prev) => {
+            if (!prev.trim()) {
+              toast.success('已填入剪贴板文本');
+              return plain;
+            }
+            toast.success('已追加剪贴板文本');
+            return `${prev}\n\n${plain}`;
+          });
           setTab('text');
-          toast.success('已从剪贴板填入文本');
+          setTextPreview(false);
         }
       }
     };
@@ -179,6 +224,12 @@ export function UploadComposer({
   const showMultiModeToggle =
     stagedFiles.length > 1 || stagedFiles.some((f) => f.relativePath.includes('/'));
 
+  const textStats = useMemo(() => {
+    const bytes = new TextEncoder().encode(textBody).byteLength;
+    const lines = textBody ? textBody.split('\n').length : 0;
+    return { chars: textBody.length, lines, bytes };
+  }, [textBody]);
+
   async function handleUploadFiles() {
     if (stagedFiles.length === 0) return;
     const controller = new AbortController();
@@ -193,7 +244,7 @@ export function UploadComposer({
           loadedBytes: 0,
           totalBytes: totalStagedBytes,
           percent: 5,
-          currentLabel: '正在浏览器端打包 ZIP...',
+          currentLabel: '正在打包 ZIP...',
         });
         const packed = await packFilesAsZip(
           stagedFiles,
@@ -211,14 +262,16 @@ export function UploadComposer({
       });
 
       setResult(res);
+      setResultWasText(false);
       setStagedFiles([]);
+      setZipFilename('bundle.zip');
       setNote('');
       onClearShare?.();
       toast.success('上传成功');
       onUploaded?.(res);
     } catch (err) {
       if ((err as Error).name === 'AbortError') {
-        toast.info('已取消上传并清理分片');
+        toast.info('已取消上传');
       } else {
         toast.error((err as Error).message || '上传失败');
       }
@@ -231,7 +284,7 @@ export function UploadComposer({
 
   async function handleUploadText() {
     if (!textBody.trim()) {
-      toast.error('请输入文本或 Markdown 内容');
+      toast.error('请输入内容');
       return;
     }
     setUploading(true);
@@ -244,10 +297,13 @@ export function UploadComposer({
         isPublic: isAdmin ? isPublic : true,
       });
       setResult(res);
+      setResultWasText(true);
       setTextBody('');
+      setTextFilename('note.md');
+      setTextPreview(false);
       setNote('');
       onClearShare?.();
-      toast.success('文本分享已创建');
+      toast.success('分享已创建');
       onUploaded?.(res);
     } catch (err) {
       toast.error((err as Error).message || '创建失败');
@@ -260,65 +316,141 @@ export function UploadComposer({
     abortControllerRef.current?.abort();
   }
 
+  function handleShortcutSubmit(e: KeyboardEvent) {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !uploading) {
+      e.preventDefault();
+      if (tab === 'files' && stagedFiles.length > 0) {
+        void handleUploadFiles();
+      } else if (tab === 'text' && textBody.trim()) {
+        void handleUploadText();
+      }
+    }
+  }
+
   const shareUrl = result ? `${window.location.origin}/f/${result.slug}` : '';
 
-  async function copyShareUrl() {
+  async function copyShareUrl(raw = false) {
     if (!shareUrl) return;
-    await navigator.clipboard.writeText(shareUrl);
-    setCopied(true);
-    toast.success('分享链接已复制');
-    setTimeout(() => setCopied(false), 1800);
+    const target = raw ? `${shareUrl}?raw=1` : shareUrl;
+    const ok = await copyTextSafe(target);
+    if (!ok) {
+      toast.error('复制失败，请手动复制');
+      return;
+    }
+    if (!raw) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    }
+    toast.success(raw ? 'Raw 链接已复制' : '分享链接已复制');
   }
 
   return (
     <Card
       data-testid="upload-composer"
       className={cn(
-        'relative transition-all',
-        dragging && 'ring-2 ring-primary ring-offset-2 bg-primary/5'
+        'relative overflow-hidden py-4 gap-3 transition-all',
+        dragging && 'ring-2 ring-primary ring-offset-2'
       )}
     >
-      <CardHeader className="pb-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <CardTitle className="flex items-center gap-2 text-lg">
-              <CloudUpload className="h-5 w-5 text-primary" />
-              创建投递 / 分享
-            </CardTitle>
-            <CardDescription>
-              支持 10MB 分片流式直传、文件夹递归上传、客户端 ZIP 打包与 Markdown 笔记
-            </CardDescription>
-          </div>
-          {isAdmin ? (
-            <div className="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs">
-              {isPublic ? (
-                <Globe className="h-3.5 w-3.5 text-primary" />
-              ) : (
-                <Lock className="h-3.5 w-3.5 text-amber-500" />
-              )}
-              <span>{isPublic ? '公开访问' : '仅管理员'}</span>
-              <Switch
-                checked={isPublic}
-                onCheckedChange={setIsPublic}
-                data-testid="composer-public-switch"
-              />
-            </div>
-          ) : null}
+      {dragging ? (
+        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-background/85 backdrop-blur-xs">
+          <CloudUpload className="h-10 w-10 text-primary animate-bounce" />
+          <p className="text-sm font-medium">松开即可添加文件</p>
         </div>
-      </CardHeader>
+      ) : null}
 
-      <CardContent className="space-y-4">
-        <Tabs value={tab} onValueChange={(v) => setTab(v as 'files' | 'text')}>
-          <TabsList className="grid w-full grid-cols-2 sm:w-72">
-            <TabsTrigger value="files" data-testid="tab-files">
-              文件 / 文件夹
-            </TabsTrigger>
-            <TabsTrigger value="text" data-testid="tab-text">
-              文本 / Markdown
-            </TabsTrigger>
-          </TabsList>
+      <CardContent className="space-y-3 px-4 sm:px-5">
+        {result ? (
+          <div
+            data-testid="upload-result-card"
+            className="flex flex-col gap-2.5 rounded-lg border border-primary/30 bg-primary/5 p-3 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <Badge>已就绪</Badge>
+              <a
+                href={`/f/${result.slug}`}
+                target="_blank"
+                rel="noreferrer"
+                className="font-mono text-sm font-semibold hover:underline"
+                data-testid="upload-result-slug"
+              >
+                /f/{result.slug}
+              </a>
+              <span className="text-xs tabular-nums text-muted-foreground">
+                ({formatBytes(result.totalSize)})
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => copyShareUrl(false)}
+                className="h-8 gap-1.5 text-xs"
+              >
+                {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                复制链接
+              </Button>
+              {resultWasText ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => copyShareUrl(true)}
+                  className="h-8 px-2 text-xs"
+                >
+                  Raw
+                </Button>
+              ) : null}
+              <Button asChild size="sm" className="h-8 gap-1.5 text-xs">
+                <a href={`/f/${result.slug}`} target="_blank" rel="noreferrer">
+                  打开
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="关闭结果提示"
+                onClick={() => setResult(null)}
+                className="h-8 w-8 text-muted-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
+        ) : null}
 
-          <TabsContent value="files" className="space-y-4 pt-2">
+        <Tabs value={tab} onValueChange={(v) => setTab(v as 'files' | 'text')} className="gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <TabsList className="grid w-full grid-cols-2 sm:w-56">
+              <TabsTrigger value="files" data-testid="tab-files">
+                文件
+              </TabsTrigger>
+              <TabsTrigger value="text" data-testid="tab-text">
+                文本
+              </TabsTrigger>
+            </TabsList>
+
+            {isAdmin ? (
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1 text-xs select-none">
+                {isPublic ? (
+                  <Globe className="h-3.5 w-3.5 text-primary" />
+                ) : (
+                  <Lock className="h-3.5 w-3.5 text-amber-500" />
+                )}
+                <span>{isPublic ? '公开' : '仅管理员'}</span>
+                <Switch
+                  checked={isPublic}
+                  onCheckedChange={setIsPublic}
+                  data-testid="composer-public-switch"
+                />
+              </label>
+            ) : null}
+          </div>
+
+          <TabsContent value="files" className="space-y-3 mt-0">
             <input
               ref={fileInputRef}
               type="file"
@@ -330,11 +462,11 @@ export function UploadComposer({
                 e.target.value = '';
               }}
             />
-              <input
-                ref={folderInputRef}
-                type="file"
-                multiple
-                webkitdirectory=""
+            <input
+              ref={folderInputRef}
+              type="file"
+              multiple
+              webkitdirectory=""
               className="hidden"
               data-testid="folder-input"
               onChange={(e) => {
@@ -343,91 +475,126 @@ export function UploadComposer({
               }}
             />
 
-            <div
-              onClick={() => !uploading && fileInputRef.current?.click()}
-              className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-muted-foreground/25 bg-muted/30 px-4 py-8 text-center transition-colors hover:border-primary/50 hover:bg-muted/50"
-            >
-              <CloudUpload className="mb-2 h-8 w-8 text-muted-foreground" />
-              <p className="text-sm font-medium">
-                点击选择文件、拖拽文件/文件夹至此，或按 Ctrl/Cmd + V 粘贴
-              </p>
-              <div className="mt-3 flex flex-wrap justify-center gap-2" onClick={(e) => e.stopPropagation()}>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={uploading}
-                  onClick={() => fileInputRef.current?.click()}
+            {stagedFiles.length === 0 ? (
+              <div
+                onClick={() => !uploading && fileInputRef.current?.click()}
+                className="flex min-h-[260px] sm:min-h-[300px] cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-muted-foreground/25 bg-muted/20 px-4 py-8 text-center transition-colors hover:border-primary/50 hover:bg-muted/40"
+              >
+                <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                  <CloudUpload className="h-6 w-6" />
+                </div>
+                <p className="text-sm font-medium">选择或拖拽文件 / 文件夹</p>
+                <p className="mt-1 text-xs text-muted-foreground">支持直接 ⌘V / Ctrl+V 粘贴</p>
+                <div
+                  className="mt-4 flex flex-wrap justify-center gap-2"
+                  onClick={(e) => e.stopPropagation()}
                 >
-                  选择文件
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={uploading}
-                  onClick={() => folderInputRef.current?.click()}
-                  className="gap-1.5"
-                >
-                  <FolderOpen className="h-3.5 w-3.5" />
-                  选择文件夹
-                </Button>
-              </div>
-            </div>
-
-            {stagedFiles.length > 0 ? (
-              <div className="space-y-3 rounded-xl border bg-background p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-sm font-medium">
-                    <span>已选 {stagedFiles.length} 项</span>
-                    <Badge variant="secondary">{formatBytes(totalStagedBytes)}</Badge>
-                  </div>
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="outline"
                     size="sm"
                     disabled={uploading}
-                    onClick={() => setStagedFiles([])}
-                    className="h-7 gap-1 text-xs text-muted-foreground hover:text-destructive"
+                    onClick={() => fileInputRef.current?.click()}
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    清空
+                    选择文件
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={uploading}
+                    onClick={() => folderInputRef.current?.click()}
+                    className="gap-1.5"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                    选择文件夹
                   </Button>
                 </div>
-
-                <div className="max-h-40 space-y-1 overflow-y-auto pr-1">
-                  {stagedFiles.map((item) => (
-                    <div
-                      key={item.relativePath}
-                      className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5 text-xs"
+              </div>
+            ) : (
+              <div className="space-y-2.5 rounded-xl border bg-background p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-medium">
+                    <span>已选 {stagedFiles.length} 项</span>
+                    <Badge variant="secondary" className="tabular-nums">
+                      {formatBytes(totalStagedBytes)}
+                    </Badge>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={uploading}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="h-7 gap-1 px-2 text-xs"
                     >
-                      <span className="truncate font-mono">{item.relativePath}</span>
-                      <div className="flex shrink-0 items-center gap-2">
-                        <span className="text-muted-foreground">{formatBytes(item.file.size)}</span>
-                        <button
-                          type="button"
-                          disabled={uploading}
-                          onClick={() =>
-                            setStagedFiles((prev) =>
-                              prev.filter((p) => p.relativePath !== item.relativePath)
-                            )
-                          }
-                          className="text-muted-foreground hover:text-destructive"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
+                      <Plus className="h-3 w-3" />
+                      添加文件
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={uploading}
+                      onClick={() => folderInputRef.current?.click()}
+                      className="h-7 gap-1 px-2 text-xs"
+                    >
+                      <FolderOpen className="h-3 w-3" />
+                      文件夹
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={uploading}
+                      onClick={() => setStagedFiles([])}
+                      className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-destructive"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      清空
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="max-h-[300px] space-y-1 overflow-y-auto pr-1">
+                  {stagedFiles.map((item) => {
+                    const Icon = getFileIcon(item.relativePath, item.file.type);
+                    return (
+                      <div
+                        key={item.relativePath}
+                        className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                          <span className="truncate font-mono">{item.relativePath}</span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className="tabular-nums text-muted-foreground">
+                            {formatBytes(item.file.size)}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={uploading}
+                            aria-label={`移除 ${item.relativePath}`}
+                            onClick={() =>
+                              setStagedFiles((prev) =>
+                                prev.filter((p) => p.relativePath !== item.relativePath)
+                              )
+                            }
+                            className="rounded p-1 text-muted-foreground hover:bg-background hover:text-destructive"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 {showMultiModeToggle ? (
-                  <div className="flex flex-col gap-2 rounded-lg border bg-muted/20 p-2.5 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex items-center gap-2 text-xs">
-                      <FileArchive className="h-4 w-4 text-primary" />
-                      <span className="font-medium">多文件上传方式：</span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5">
+                    <div className="flex items-center gap-1.5">
                       <Button
                         type="button"
                         size="sm"
@@ -436,7 +603,7 @@ export function UploadComposer({
                         data-testid="mode-multi"
                         className="h-7 text-xs"
                       >
-                        多文件独立（支持静态站）
+                        独立文件
                       </Button>
                       <Button
                         type="button"
@@ -446,88 +613,122 @@ export function UploadComposer({
                         data-testid="mode-zip"
                         className="h-7 text-xs"
                       >
-                        客户端打包 ZIP
+                        打包 ZIP
                       </Button>
-                      {multiMode === 'zip' ? (
-                        <Input
-                          value={zipFilename}
-                          onChange={(e) => setZipFilename(e.target.value)}
-                          className="h-7 w-36 text-xs font-mono"
-                          placeholder="bundle.zip"
-                        />
-                      ) : null}
                     </div>
+                    {multiMode === 'zip' ? (
+                      <Input
+                        value={zipFilename}
+                        onChange={(e) => setZipFilename(e.target.value)}
+                        className="h-7 w-40 text-xs font-mono"
+                        placeholder="bundle.zip"
+                      />
+                    ) : null}
                   </div>
                 ) : null}
               </div>
-            ) : null}
+            )}
           </TabsContent>
 
-          <TabsContent value="text" className="space-y-3 pt-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Label htmlFor="text-filename" className="text-xs whitespace-nowrap">
-                  文件名
-                </Label>
-                <Input
-                  id="text-filename"
-                  value={textFilename}
-                  onChange={(e) => setTextFilename(e.target.value)}
-                  className="h-8 w-44 font-mono text-xs"
-                  data-testid="text-filename-input"
-                />
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setTextPreview((v) => !v)}
-              >
-                {textPreview ? '返回编辑' : 'Markdown 预览'}
-              </Button>
-            </div>
+          <TabsContent value="text" className="mt-0">
+            <div className="overflow-hidden rounded-xl border bg-background">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-2.5 py-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <Input
+                    value={textFilename}
+                    onChange={(e) => setTextFilename(e.target.value)}
+                    placeholder="note.md"
+                    aria-label="文件名"
+                    className="h-7 w-40 border-transparent bg-transparent px-1.5 font-mono text-xs shadow-none hover:border-input focus-visible:border-input focus-visible:bg-background"
+                    data-testid="text-filename-input"
+                  />
+                </div>
 
-            {textPreview ? (
-              <div className="min-h-44 rounded-xl border bg-background p-4">
-                <Suspense fallback={<div className="text-xs text-muted-foreground">加载预览中...</div>}>
-                  <MarkdownViewer content={textBody} />
-                </Suspense>
+                <div className="flex items-center gap-2">
+                  <span className="hidden sm:inline text-[11px] tabular-nums text-muted-foreground">
+                    {textStats.lines} 行 · {formatBytes(textStats.bytes)}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setTextPreview((v) => !v)}
+                    className="h-7 gap-1 px-2 text-xs"
+                  >
+                    {textPreview ? (
+                      <>
+                        <Pencil className="h-3 w-3" />
+                        编辑
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-3 w-3" />
+                        预览
+                      </>
+                    )}
+                  </Button>
+                </div>
               </div>
-            ) : (
-              <Textarea
-                rows={7}
-                value={textBody}
-                onChange={(e) => setTextBody(e.target.value)}
-                placeholder="输入 Markdown 或纯文本内容..."
-                className="font-mono text-sm"
-                data-testid="text-body-input"
-              />
-            )}
+
+              {textPreview ? (
+                <div className="min-h-[300px] sm:min-h-[340px] max-h-[65vh] overflow-y-auto p-4">
+                  <Suspense
+                    fallback={<div className="text-xs text-muted-foreground">加载预览中...</div>}
+                  >
+                    <MarkdownViewer content={textBody} />
+                  </Suspense>
+                </div>
+              ) : (
+                <Textarea
+                  value={textBody}
+                  onChange={(e) => {
+                    setTextBody(e.target.value);
+                    if (result) setResult(null);
+                  }}
+                  onKeyDown={handleShortcutSubmit}
+                  placeholder="输入 Markdown 或纯文本..."
+                  className="min-h-[300px] sm:min-h-[340px] max-h-[65vh] resize-y rounded-none border-0 font-mono text-sm shadow-none focus-visible:ring-0"
+                  data-testid="text-body-input"
+                />
+              )}
+            </div>
           </TabsContent>
         </Tabs>
 
-        <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-          <div className="space-y-1">
-            <Label htmlFor="drop-note" className="text-xs text-muted-foreground">
-              备注摘要（可选，用于检索与列表预览）
-            </Label>
-            <Input
-              id="drop-note"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="例如：项目构建产物 / 设计稿说明"
-              disabled={uploading}
-              data-testid="drop-note-input"
-            />
+        {progress ? (
+          <div className="space-y-1.5 rounded-lg border bg-muted/30 p-2.5" data-testid="upload-progress">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="truncate font-medium">{progress.currentLabel}</span>
+              <span className="shrink-0 tabular-nums text-muted-foreground">
+                {formatBytes(progress.loadedBytes)} / {formatBytes(progress.totalBytes)} ·{' '}
+                {progress.percent}%
+              </span>
+            </div>
+            <Progress value={progress.percent} />
           </div>
+        ) : null}
 
-          <div className="flex items-center gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Input
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            onKeyDown={handleShortcutSubmit}
+            placeholder="备注（可选）"
+            disabled={uploading}
+            className="h-9 flex-1 text-xs"
+            data-testid="drop-note-input"
+          />
+
+          <div className="flex items-center justify-end gap-2 shrink-0">
             {uploading && tab === 'files' ? (
               <Button
                 type="button"
                 variant="destructive"
+                size="sm"
                 onClick={handleAbort}
                 data-testid="abort-upload-button"
+                className="h-9"
               >
                 取消上传
               </Button>
@@ -535,67 +736,29 @@ export function UploadComposer({
             <Button
               type="button"
               disabled={
-                uploading ||
-                (tab === 'files' ? stagedFiles.length === 0 : !textBody.trim())
+                uploading || (tab === 'files' ? stagedFiles.length === 0 : !textBody.trim())
               }
               onClick={tab === 'files' ? handleUploadFiles : handleUploadText}
               data-testid="submit-upload-button"
-              className="gap-2"
+              className="h-9 gap-2 px-4"
             >
               {tab === 'files' ? (
                 <>
                   <CloudUpload className="h-4 w-4" />
-                  {uploading ? '上传中...' : '开始上传'}
+                  <span>{uploading ? '上传中...' : '开始上传'}</span>
                 </>
               ) : (
                 <>
                   <FileText className="h-4 w-4" />
-                  {uploading ? '保存中...' : '保存并分享'}
+                  <span>{uploading ? '保存中...' : '保存并分享'}</span>
                 </>
               )}
+              <kbd className="hidden sm:inline-block rounded bg-primary-foreground/15 px-1.5 py-0.5 font-mono text-[10px]">
+                ⌘↵
+              </kbd>
             </Button>
           </div>
         </div>
-
-        {progress ? (
-          <div className="space-y-1.5 rounded-lg border bg-muted/30 p-3" data-testid="upload-progress">
-            <div className="flex items-center justify-between text-xs">
-              <span className="truncate font-medium">{progress.currentLabel}</span>
-              <span className="tabular-nums text-muted-foreground">{progress.percent}%</span>
-            </div>
-            <Progress value={progress.percent} />
-          </div>
-        ) : null}
-
-        {result ? (
-          <div
-            data-testid="upload-result-card"
-            className="flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between"
-          >
-            <div className="space-y-1 min-w-0">
-              <div className="flex items-center gap-2">
-                <Badge>已就绪</Badge>
-                <span className="font-mono text-sm font-semibold" data-testid="upload-result-slug">
-                  /f/{result.slug}
-                </span>
-                <span className="text-xs text-muted-foreground">({formatBytes(result.totalSize)})</span>
-              </div>
-              <p className="truncate font-mono text-xs text-muted-foreground">{shareUrl}</p>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={copyShareUrl} className="gap-1.5">
-                {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                复制链接
-              </Button>
-              <Button asChild size="sm" className="gap-1.5">
-                <a href={`/f/${result.slug}`} target="_blank" rel="noreferrer">
-                  打开
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              </Button>
-            </div>
-          </div>
-        ) : null}
       </CardContent>
     </Card>
   );

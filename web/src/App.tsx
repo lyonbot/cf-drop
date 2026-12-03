@@ -1,10 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Lock, RefreshCw } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Route, Switch, useLocation } from 'wouter';
+import { Link, Route, Switch, useLocation } from 'wouter';
 import { toast } from 'sonner';
 import { LoginModal } from '@/components/auth/LoginModal';
 import { AppShell } from '@/components/layout/AppShell';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { api } from '@/lib/api';
 import {
   clearPendingShare,
@@ -39,7 +41,45 @@ function RouteLoadingFallback() {
   return (
     <div className="flex min-h-[240px] items-center justify-center text-sm text-muted-foreground">
       <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-      加载模块中...
+      加载中...
+    </div>
+  );
+}
+
+function AdminAuthPrompt({ onOpenLogin }: { onOpenLogin: () => void }) {
+  return (
+    <div className="mx-auto max-w-md py-12">
+      <Card className="py-6 text-center">
+        <CardHeader className="items-center pb-2">
+          <div className="mb-1 flex h-11 w-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
+            <Lock className="h-5 w-5" />
+          </div>
+          <CardTitle className="text-lg">需要管理员登录</CardTitle>
+          <CardDescription>请先登录管理员账号以访问管理后台。</CardDescription>
+        </CardHeader>
+        <CardContent className="flex justify-center gap-2 pt-2">
+          <Button asChild variant="outline" size="sm">
+            <Link href="/">返回首页</Link>
+          </Button>
+          <Button size="sm" onClick={onOpenLogin}>
+            管理员登录
+          </Button>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function NotFoundView({ authenticated }: { authenticated: boolean }) {
+  return (
+    <div className="mx-auto max-w-md py-14 text-center space-y-4">
+      <p className="font-mono text-4xl font-bold text-muted-foreground">404</p>
+      <p className="text-sm text-muted-foreground">页面不存在</p>
+      <Button asChild variant="outline" size="sm">
+        <Link href={authenticated ? '/admin' : '/'}>
+          {authenticated ? '返回控制台' : '返回首页'}
+        </Link>
+      </Button>
     </div>
   );
 }
@@ -125,106 +165,98 @@ export function App() {
         </Route>
 
         <Route>
-          <AppShell
-            authenticated={authenticated}
-            onOpenLogin={() => setLoginOpen(true)}
-            onLogout={handleLogout}
-          >
-            <Suspense fallback={<RouteLoadingFallback />}>
-              <Switch>
-                <Route path="/">
-                  {authenticated ? (
-                    <AdminDashboard pendingShare={pendingShare} onClearShare={handleClearShare} />
-                  ) : (
-                    <WelcomePage
-                      config={config}
-                      pendingShare={pendingShare}
-                      onClearShare={handleClearShare}
-                      onOpenLogin={() => setLoginOpen(true)}
-                    />
-                  )}
-                </Route>
+          {configQuery.isPending ? (
+            <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              加载中...
+            </div>
+          ) : configQuery.isError ? (
+            <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background px-4 text-center">
+              <p className="text-sm text-muted-foreground">无法加载服务配置，请检查网络连接。</p>
+              <Button variant="outline" size="sm" onClick={() => configQuery.refetch()} className="gap-1.5">
+                <RefreshCw className="h-3.5 w-3.5" />
+                重试
+              </Button>
+            </div>
+          ) : (
+            <AppShell
+              authenticated={authenticated}
+              onOpenLogin={() => setLoginOpen(true)}
+              onLogout={handleLogout}
+            >
+              <Suspense fallback={<RouteLoadingFallback />}>
+                <Switch>
+                  <Route path="/">
+                    {authenticated ? (
+                      <AdminDashboard pendingShare={pendingShare} onClearShare={handleClearShare} />
+                    ) : (
+                      <WelcomePage
+                        config={config}
+                        pendingShare={pendingShare}
+                        onClearShare={handleClearShare}
+                        onOpenLogin={() => setLoginOpen(true)}
+                      />
+                    )}
+                  </Route>
 
-                <Route path="/admin">
-                  {authenticated ? (
-                    <AdminDashboard pendingShare={pendingShare} onClearShare={handleClearShare} />
-                  ) : (
-                    <WelcomePage
-                      config={config}
-                      pendingShare={pendingShare}
-                      onClearShare={handleClearShare}
-                      onOpenLogin={() => setLoginOpen(true)}
-                    />
-                  )}
-                </Route>
+                  <Route path="/admin">
+                    {authenticated ? (
+                      <AdminDashboard pendingShare={pendingShare} onClearShare={handleClearShare} />
+                    ) : (
+                      <AdminAuthPrompt onOpenLogin={() => setLoginOpen(true)} />
+                    )}
+                  </Route>
 
-                <Route path="/admin/drops">
-                  {authenticated ? (
-                    <AdminDropsPage />
-                  ) : (
-                    <WelcomePage
-                      config={config}
-                      pendingShare={pendingShare}
-                      onClearShare={handleClearShare}
-                      onOpenLogin={() => setLoginOpen(true)}
-                    />
-                  )}
-                </Route>
+                  <Route path="/admin/drops">
+                    {authenticated ? (
+                      <AdminDropsPage />
+                    ) : (
+                      <AdminAuthPrompt onOpenLogin={() => setLoginOpen(true)} />
+                    )}
+                  </Route>
 
-                <Route path="/admin/pipes">
-                  {authenticated ? (
-                    <AdminPipesPage />
-                  ) : (
-                    <WelcomePage
-                      config={config}
-                      pendingShare={pendingShare}
-                      onClearShare={handleClearShare}
-                      onOpenLogin={() => setLoginOpen(true)}
-                    />
-                  )}
-                </Route>
+                  <Route path="/admin/pipes">
+                    {authenticated ? (
+                      <AdminPipesPage />
+                    ) : (
+                      <AdminAuthPrompt onOpenLogin={() => setLoginOpen(true)} />
+                    )}
+                  </Route>
 
-                <Route path="/admin/live">
-                  {authenticated ? (
-                    <AdminLivePage />
-                  ) : (
-                    <WelcomePage
-                      config={config}
-                      pendingShare={pendingShare}
-                      onClearShare={handleClearShare}
-                      onOpenLogin={() => setLoginOpen(true)}
-                    />
-                  )}
-                </Route>
+                  <Route path="/admin/live">
+                    {authenticated ? (
+                      <AdminLivePage />
+                    ) : (
+                      <AdminAuthPrompt onOpenLogin={() => setLoginOpen(true)} />
+                    )}
+                  </Route>
 
-                <Route path="/pipe/:id">
-                  {(params) => <PipePage pipeId={params.id} config={config} />}
-                </Route>
+                  <Route path="/pipe/:id">
+                    {(params) => (
+                      <PipePage
+                        pipeId={params.id}
+                        config={config}
+                        configLoading={configQuery.isPending}
+                        onOpenLogin={() => setLoginOpen(true)}
+                      />
+                    )}
+                  </Route>
 
-                <Route path="/admin/settings">
-                  {authenticated ? (
-                    <AdminSettingsPage />
-                  ) : (
-                    <WelcomePage
-                      config={config}
-                      pendingShare={pendingShare}
-                      onClearShare={handleClearShare}
-                      onOpenLogin={() => setLoginOpen(true)}
-                    />
-                  )}
-                </Route>
+                  <Route path="/admin/settings">
+                    {authenticated ? (
+                      <AdminSettingsPage />
+                    ) : (
+                      <AdminAuthPrompt onOpenLogin={() => setLoginOpen(true)} />
+                    )}
+                  </Route>
 
-                <Route>
-                  <WelcomePage
-                    config={config}
-                    pendingShare={pendingShare}
-                    onClearShare={handleClearShare}
-                    onOpenLogin={() => setLoginOpen(true)}
-                  />
-                </Route>
-              </Switch>
-            </Suspense>
-          </AppShell>
+                  <Route>
+                    <NotFoundView authenticated={authenticated} />
+                  </Route>
+                </Switch>
+              </Suspense>
+            </AppShell>
+          )}
         </Route>
       </Switch>
 

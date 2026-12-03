@@ -11,6 +11,7 @@ export interface DirectoryEntryItem {
   name: string;
   isDir: boolean;
   href: string;
+  downloadHref?: string;
   sizeBytes?: number;
 }
 
@@ -20,20 +21,41 @@ export function renderDirectoryIndexHtml(opts: {
   entries: DirectoryEntryItem[];
   parentHref?: string | null;
 }): string {
-  const title = `/${opts.slug}/${opts.dirPath}`;
+  const parts = opts.dirPath.split('/').filter(Boolean);
+  const rootBack = parts.length > 0 ? '../'.repeat(parts.length) : './';
+  const breadcrumbs = [
+    `<a href="${escapeHtml(rootBack)}">${escapeHtml(opts.slug)}</a>`,
+    ...parts.map((part, idx) => {
+      const up = '../'.repeat(parts.length - 1 - idx) || './';
+      return `<span class="sep">/</span><a href="${escapeHtml(up)}">${escapeHtml(part)}</a>`;
+    }),
+  ].join('');
+
+  const fileCount = opts.entries.filter((e) => !e.isDir).length;
+  const dirCount = opts.entries.filter((e) => e.isDir).length;
+  const totalBytes = opts.entries.reduce((acc, e) => acc + (e.sizeBytes ?? 0), 0);
+  const summaryParts: string[] = [];
+  if (dirCount > 0) summaryParts.push(`${dirCount} 个目录`);
+  if (fileCount > 0) summaryParts.push(`${fileCount} 个文件`);
+  if (totalBytes > 0) summaryParts.push(formatBytesSimple(totalBytes));
+
   const rows = opts.entries
     .map((entry) => {
       const icon = entry.isDir ? '📁' : '📄';
       const sizeText = entry.isDir ? '-' : formatBytesSimple(entry.sizeBytes ?? 0);
+      const dlHtml = entry.downloadHref
+        ? `<a class="dl" href="${escapeHtml(entry.downloadHref)}">下载</a>`
+        : '';
       return `<tr>
-        <td><a href="${escapeHtml(entry.href)}">${icon} ${escapeHtml(entry.name)}</a></td>
+        <td class="name-cell"><a href="${escapeHtml(entry.href)}">${icon} ${escapeHtml(entry.name)}</a></td>
         <td class="size">${escapeHtml(sizeText)}</td>
+        <td class="act">${dlHtml}</td>
       </tr>`;
     })
     .join('\n');
 
   const parentRow = opts.parentHref
-    ? `<tr><td><a href="${escapeHtml(opts.parentHref)}">⬆️ ..</a></td><td class="size">-</td></tr>`
+    ? `<tr><td class="name-cell"><a href="${escapeHtml(opts.parentHref)}">⬆️ ..</a></td><td class="size">-</td><td class="act"></td></tr>`
     : '';
 
   return `<!doctype html>
@@ -41,40 +63,51 @@ export function renderDirectoryIndexHtml(opts: {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Index of ${escapeHtml(title)}</title>
+  <title>/${escapeHtml(opts.slug)}/${escapeHtml(opts.dirPath)} — cf-drop</title>
   <style>
     :root { color-scheme: light dark; }
-    body { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; max-width: 880px; margin: 2.5rem auto; padding: 0 1rem; line-height: 1.5; color: #18181b; background: #fafafa; }
+    body { font-family: ui-sans-serif, system-ui, -apple-system, "PingFang SC", sans-serif; max-width: 920px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; color: #18181b; background: #fafafa; }
     @media (prefers-color-scheme: dark) {
       body { color: #f4f4f5; background: #18181b; }
-      .card { background: #27272a !important; border-color: #3f3f46 !important; }
+      .card { background: #222226 !important; border-color: #3f3f46 !important; }
       th, td { border-color: #3f3f46 !important; }
       a { color: #93c5fd !important; }
+      .dl { border-color: #3f3f46 !important; color: #e4e4e7 !important; }
+      .dl:hover { background: #3f3f46 !important; }
     }
-    .card { background: #fff; border: 1px solid #e4e4e7; border-radius: 14px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
-    header { padding: 1rem 1.25rem; border-bottom: 1px solid #e4e4e7; display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
-    h1 { margin: 0; font-size: 1rem; font-weight: 600; font-family: ui-monospace, monospace; }
+    .card { background: #fff; border: 1px solid #e4e4e7; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+    header { padding: 0.9rem 1.25rem; border-bottom: 1px solid #e4e4e7; display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+    .crumbs { font-family: ui-monospace, monospace; font-size: 0.92rem; font-weight: 600; display: flex; align-items: center; flex-wrap: wrap; gap: 0.25rem; }
+    .sep { color: #71717a; font-weight: 400; }
+    .meta { font-size: 0.78rem; color: #71717a; }
+    .table-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; }
-    th, td { text-align: left; padding: 0.7rem 1.25rem; border-bottom: 1px solid #f4f4f5; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 0.65rem 1.25rem; border-bottom: 1px solid #f4f4f5; font-size: 0.9rem; }
     tr:last-child td { border-bottom: 0; }
-    .size { text-align: right; color: #71717a; font-family: ui-monospace, monospace; font-size: 0.82rem; }
+    .name-cell { word-break: break-all; }
+    .size { text-align: right; color: #71717a; font-family: ui-monospace, monospace; font-size: 0.82rem; white-space: nowrap; }
+    .act { text-align: right; white-space: nowrap; width: 1%; }
     a { color: #2563eb; text-decoration: none; font-weight: 500; }
     a:hover { text-decoration: underline; }
+    .dl { display: inline-block; padding: 0.2rem 0.55rem; border-radius: 6px; border: 1px solid #d4d4d8; font-size: 0.76rem; color: #3f3f46; }
+    .dl:hover { text-decoration: none; background: #f4f4f5; }
   </style>
 </head>
 <body>
   <div class="card">
     <header>
-      <h1>Index of ${escapeHtml(title)}</h1>
-      <span style="font-size:12px;color:#71717a;">cf-drop</span>
+      <div class="crumbs">/${breadcrumbs}</div>
+      <span class="meta">${escapeHtml(summaryParts.join(' · ') || 'cf-drop')}</span>
     </header>
-    <table>
-      <thead><tr><th>Name</th><th class="size">Size</th></tr></thead>
-      <tbody>
-        ${parentRow}
-        ${rows}
-      </tbody>
-    </table>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>名称</th><th class="size">大小</th><th class="act"></th></tr></thead>
+        <tbody>
+          ${parentRow}
+          ${rows}
+        </tbody>
+      </table>
+    </div>
   </div>
 </body>
 </html>`;
@@ -83,9 +116,13 @@ export function renderDirectoryIndexHtml(opts: {
 export function renderMarkdownViewerHtml(opts: {
   title: string;
   rawHref: string;
+  downloadHref?: string;
   markdownText: string;
 }): string {
   const safeJson = JSON.stringify(opts.markdownText).replace(/</g, '\\u003c');
+  const dlLink = opts.downloadHref
+    ? `<a class="btn" href="${escapeHtml(opts.downloadHref)}">下载</a>`
+    : '';
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -94,21 +131,29 @@ export function renderMarkdownViewerHtml(opts: {
   <title>${escapeHtml(opts.title)} — cf-drop</title>
   <style>
     :root { color-scheme: light dark; }
-    body { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; margin: 0; background: #fafafa; color: #18181b; line-height: 1.65; }
-    .bar { position: sticky; top: 0; z-index: 10; display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.75rem 1.25rem; background: rgba(255,255,255,0.92); backdrop-filter: blur(8px); border-bottom: 1px solid #e4e4e7; }
-    .bar-title { font-family: ui-monospace, monospace; font-size: 0.9rem; font-weight: 600; }
-    .actions { display: flex; gap: 0.5rem; }
-    .btn { display: inline-flex; align-items: center; padding: 0.35rem 0.75rem; border-radius: 8px; border: 1px solid #d4d4d8; font-size: 0.8rem; font-weight: 500; color: inherit; text-decoration: none; background: #fff; }
+    body { font-family: ui-sans-serif, system-ui, -apple-system, "PingFang SC", sans-serif; margin: 0; background: #fafafa; color: #18181b; line-height: 1.7; }
+    .bar { position: sticky; top: 0; z-index: 10; display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.65rem 1.25rem; background: rgba(255,255,255,0.92); backdrop-filter: blur(8px); border-bottom: 1px solid #e4e4e7; }
+    .bar-title { font-family: ui-monospace, monospace; font-size: 0.88rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .actions { display: flex; gap: 0.5rem; flex-shrink: 0; }
+    .btn { display: inline-flex; align-items: center; padding: 0.32rem 0.7rem; border-radius: 8px; border: 1px solid #d4d4d8; font-size: 0.78rem; font-weight: 500; color: inherit; text-decoration: none; background: #fff; cursor: pointer; font-family: inherit; }
     .btn:hover { background: #f4f4f5; }
-    main { max-width: 860px; margin: 2rem auto; padding: 2rem; background: #fff; border: 1px solid #e4e4e7; border-radius: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
-    article h1, article h2, article h3 { margin-top: 1.5em; margin-bottom: 0.5em; line-height: 1.3; }
+    main { max-width: 860px; margin: 1.5rem auto; padding: 1.75rem 2rem; background: #fff; border: 1px solid #e4e4e7; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+    @media (max-width: 640px) { main { margin: 0.75rem; padding: 1.25rem; } }
+    article h1, article h2, article h3, article h4 { margin-top: 1.4em; margin-bottom: 0.5em; line-height: 1.3; font-weight: 600; }
     article h1 { font-size: 1.75rem; border-bottom: 1px solid #e4e4e7; padding-bottom: 0.35rem; margin-top: 0; }
     article h2 { font-size: 1.35rem; }
+    article h3 { font-size: 1.12rem; }
+    article p { margin: 0.75em 0; }
+    article ul, article ol { margin: 0.75em 0; padding-left: 1.5rem; }
+    article li { margin: 0.25em 0; }
+    article hr { border: 0; border-top: 1px solid #e4e4e7; margin: 1.5rem 0; }
+    article img { max-width: 100%; height: auto; border-radius: 8px; }
     article pre { background: #18181b; color: #f4f4f5; padding: 1rem; border-radius: 10px; overflow-x: auto; font-family: ui-monospace, monospace; font-size: 0.85rem; }
     article code { font-family: ui-monospace, monospace; background: #f4f4f5; padding: 0.15rem 0.35rem; border-radius: 5px; font-size: 0.88em; }
     article pre code { background: transparent; padding: 0; color: inherit; }
-    article blockquote { border-left: 4px solid #859f3d; margin: 1rem 0; padding: 0.25rem 1rem; color: #52525b; background: #f8fafc; border-radius: 0 8px 8px 0; }
-    article table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+    article blockquote { border-left: 3px solid #71717a; margin: 1rem 0; padding: 0.25rem 1rem; color: #52525b; background: #f8fafc; border-radius: 0 8px 8px 0; }
+    .table-wrap { overflow-x: auto; margin: 1rem 0; }
+    article table { width: 100%; border-collapse: collapse; }
     article th, article td { border: 1px solid #e4e4e7; padding: 0.5rem 0.75rem; text-align: left; }
     article th { background: #f4f4f5; }
     article a { color: #2563eb; }
@@ -119,10 +164,10 @@ export function renderMarkdownViewerHtml(opts: {
       .btn:hover { background: #3f3f46; }
       main { background: #202024; border-color: #3f3f46; }
       article code { background: #27272a; }
-      article blockquote { background: #27272a; color: #d4d4d8; }
+      article blockquote { background: #27272a; color: #d4d4d8; border-color: #71717a; }
       article th, article td { border-color: #3f3f46; }
       article th { background: #27272a; }
-      article h1 { border-color: #3f3f46; }
+      article h1, article hr { border-color: #3f3f46; }
       article a { color: #93c5fd; }
     }
   </style>
@@ -131,23 +176,61 @@ export function renderMarkdownViewerHtml(opts: {
   <div class="bar">
     <span class="bar-title">${escapeHtml(opts.title)}</span>
     <div class="actions">
+      <button type="button" class="btn" id="copy-raw-btn">复制原文</button>
       <a class="btn" href="${escapeHtml(opts.rawHref)}">Raw</a>
+      ${dlLink}
     </div>
   </div>
   <main><article id="md-root"></article></main>
   <script>
     (function () {
       var src = ${safeJson};
+      var copyBtn = document.getElementById('copy-raw-btn');
+      if (copyBtn) {
+        copyBtn.addEventListener('click', function () {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(src).then(function () {
+              copyBtn.textContent = '已复制';
+              setTimeout(function () { copyBtn.textContent = '复制原文'; }, 1500);
+            }).catch(function () {});
+          }
+        });
+      }
       function esc(s) {
         return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
       }
+      function isSafeUrl(u) {
+        var trimmed = u.trim();
+        if (!trimmed) return false;
+        if (/^(https?:\\/\\/|\\/|#|\\.\\.?\\/)/i.test(trimmed)) return true;
+        return !/^[a-zA-Z][a-zA-Z0-9+.-]*:/i.test(trimmed);
+      }
       function inline(s) {
-        return esc(s)
-          .replace(/\`([^\`]+)\`/g, '<code>$1</code>')
+        var tokens = [];
+        var protectedStr = esc(s).replace(/\`([^\`]+)\`/g, function (_, code) {
+          var idx = tokens.length;
+          tokens.push('<code>' + code + '</code>');
+          return '\\u0000CODE' + idx + '\\u0000';
+        });
+        protectedStr = protectedStr
+          .replace(/!\\[([^\\]]*)\\]\\(([^)]+)\\)/g, function (_, alt, url) {
+            if (!isSafeUrl(url)) return alt;
+            var idx = tokens.length;
+            tokens.push('<img src="' + url + '" alt="' + alt + '" loading="lazy" />');
+            return '\\u0000CODE' + idx + '\\u0000';
+          })
+          .replace(/\\[([^\\]]+)\\]\\(([^)]+)\\)/g, function (_, text, url) {
+            if (!isSafeUrl(url)) return text;
+            var idx = tokens.length;
+            tokens.push('<a href="' + url + '" rel="noopener noreferrer">' + text + '</a>');
+            return '\\u0000CODE' + idx + '\\u0000';
+          })
           .replace(/\\*\\*([^*]+)\\*\\*/g, '<strong>$1</strong>')
           .replace(/\\*([^*]+)\\*/g, '<em>$1</em>')
-          .replace(/~~([^~]+)~~/g, '<del>$1</del>')
-          .replace(/\\[([^\\]]+)\\]\\((https?:\\/\\/[^)]+|\\/[^)]+|#[^)]+)\\)/g, '<a href="$2" rel="noopener noreferrer">$1</a>');
+          .replace(/~~([^~]+)~~/g, '<del>$1</del>');
+        return protectedStr.replace(/\\u0000CODE(\\d+)\\u0000/g, function (_, idx) {
+          return tokens[Number(idx)] || '';
+        });
       }
       var lines = src.replace(/\\r\\n/g, '\\n').split('\\n');
       var out = [];
@@ -164,6 +247,11 @@ export function renderMarkdownViewerHtml(opts: {
           }
           i++;
           out.push('<pre><code class="language-' + lang + '">' + code.join('\\n') + '</code></pre>');
+          continue;
+        }
+        if (/^(\\s*[-*_]\\s*){3,}$/.test(line)) {
+          out.push('<hr />');
+          i++;
           continue;
         }
         var hMatch = /^(#{1,6})\\s+(.*)$/.exec(line);
@@ -191,13 +279,20 @@ export function renderMarkdownViewerHtml(opts: {
             bodyRows.push('<tr>' + cells + '</tr>');
             i++;
           }
-          out.push('<table><thead><tr>' + headerCells + '</tr></thead><tbody>' + bodyRows.join('') + '</tbody></table>');
+          out.push('<div class="table-wrap"><table><thead><tr>' + headerCells + '</tr></thead><tbody>' + bodyRows.join('') + '</tbody></table></div>');
           continue;
         }
         if (/^[-*]\\s+/.test(line)) {
           var items = [];
           while (i < lines.length && /^[-*]\\s+/.test(lines[i])) {
-            items.push('<li>' + inline(lines[i].replace(/^[-*]\\s+/, '')) + '</li>');
+            var rawItem = lines[i].replace(/^[-*]\\s+/, '');
+            var taskMatch = /^\\[([ xX])\\]\\s+(.*)$/.exec(rawItem);
+            if (taskMatch) {
+              var checkedAttr = taskMatch[1].toLowerCase() === 'x' ? ' checked' : '';
+              items.push('<li style="list-style:none;margin-left:-1.25rem;"><input type="checkbox" disabled' + checkedAttr + ' /> ' + inline(taskMatch[2]) + '</li>');
+            } else {
+              items.push('<li>' + inline(rawItem) + '</li>');
+            }
             i++;
           }
           out.push('<ul>' + items.join('') + '</ul>');

@@ -473,6 +473,7 @@ export const uploadRoutes = new Hono<AppEnv>()
       return c.json({
         ok: true as const,
         recordId,
+        fileId,
         slug,
         sizeBytes,
       });

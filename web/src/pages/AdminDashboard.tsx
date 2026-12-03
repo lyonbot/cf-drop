@@ -1,12 +1,24 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Activity, FileText, FolderKanban, HardDrive, Radio } from 'lucide-react';
+import {
+  Activity,
+  ArrowRight,
+  Check,
+  Copy,
+  ExternalLink,
+  FileText,
+  FolderKanban,
+  HardDrive,
+  Radio,
+  RefreshCw,
+} from 'lucide-react';
+import { useState } from 'react';
 import { Link } from 'wouter';
+import { toast } from 'sonner';
 import { UploadComposer } from '@/components/drop/UploadComposer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { api } from '@/lib/api';
-import { formatBytes } from '@/lib/format';
+import { formatBytes, formatRelativeTime, formatTime } from '@/lib/format';
 import type { PendingSharePayload } from '@/lib/share-store';
 
 interface AdminDashboardProps {
@@ -16,6 +28,7 @@ interface AdminDashboardProps {
 
 export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardProps) {
   const queryClient = useQueryClient();
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const statsQuery = useQuery({
     queryKey: ['admin', 'stats'],
@@ -26,123 +39,116 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
     },
   });
 
+  const recentQuery = useQuery({
+    queryKey: ['admin', 'records', 'recent'],
+    queryFn: async () => {
+      const res = await api.admin.records.$get({
+        query: { limit: '5', sort: 'created_at', order: 'desc' },
+      });
+      if (!res.ok) throw new Error('Failed to load recent drops');
+      return res.json();
+    },
+  });
+
   const stats = statsQuery.data;
+  const recentItems = recentQuery.data?.items ?? [];
+
+  async function copyUrl(id: string, slug: string) {
+    const url = `${window.location.origin}/f/${slug}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedId(id);
+      toast.success('链接已复制');
+      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1500);
+    } catch {
+      toast.error('复制失败');
+    }
+  }
 
   return (
-    <div className="space-y-6" data-testid="admin-dashboard">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">控制台概览</h1>
-          <p className="text-sm text-muted-foreground">
-            全量 R2 存储账本统计与快速投递面板
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button asChild variant="outline" size="sm">
-            <Link href="/admin/drops">管理全部文件</Link>
-          </Button>
-          <Button asChild variant="outline" size="sm">
-            <Link href="/admin/settings">匿名与系统配置</Link>
+    <div className="space-y-5" data-testid="admin-dashboard">
+      {/* Compact Clickable KPI Bar */}
+      {statsQuery.isError ? (
+        <div className="flex items-center justify-between rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-xs">
+          <span className="text-destructive">统计数据加载失败</span>
+          <Button variant="outline" size="sm" onClick={() => statsQuery.refetch()} className="h-7 gap-1">
+            <RefreshCw className="h-3 w-3" />
+            重试
           </Button>
         </div>
-      </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          <Link
+            href="/admin/settings"
+            className="flex items-center justify-between rounded-xl border bg-card px-3.5 py-2.5 transition-colors hover:bg-muted/40"
+          >
+            <div className="min-w-0">
+              <p className="text-[11px] text-muted-foreground">R2 存储</p>
+              <p className="text-base font-bold tabular-nums truncate" data-testid="stat-total-bytes">
+                {stats ? formatBytes(stats.totalBytes) : '—'}
+              </p>
+            </div>
+            <HardDrive className="h-4 w-4 shrink-0 text-muted-foreground" />
+          </Link>
+
+          <Link
+            href="/admin/drops"
+            className="flex items-center justify-between rounded-xl border bg-card px-3.5 py-2.5 transition-colors hover:bg-muted/40"
+          >
+            <div className="min-w-0">
+              <p className="text-[11px] text-muted-foreground">文件与笔记</p>
+              <p className="text-base font-bold tabular-nums truncate" data-testid="stat-active-records">
+                {stats ? stats.activeRecordsCount : '—'}
+              </p>
+            </div>
+            <FolderKanban className="h-4 w-4 shrink-0 text-muted-foreground" />
+          </Link>
+
+          <Link
+            href="/admin/pipes"
+            className="flex items-center justify-between rounded-xl border bg-card px-3.5 py-2.5 transition-colors hover:bg-muted/40"
+          >
+            <div className="min-w-0">
+              <p className="text-[11px] text-muted-foreground">活跃管道</p>
+              <p className="text-base font-bold tabular-nums truncate">
+                {stats ? stats.activePipesCount : '—'}
+              </p>
+            </div>
+            <Radio className="h-4 w-4 shrink-0 text-muted-foreground" />
+          </Link>
+
+          <Link
+            href="/admin/live"
+            className="flex items-center justify-between rounded-xl border bg-card px-3.5 py-2.5 transition-colors hover:bg-muted/40"
+          >
+            <div className="min-w-0">
+              <p className="text-[11px] text-muted-foreground">活跃协作</p>
+              <p className="text-base font-bold tabular-nums truncate">
+                {stats ? stats.activeLivesCount : '—'}
+              </p>
+            </div>
+            <Activity className="h-4 w-4 shrink-0 text-muted-foreground" />
+          </Link>
+        </div>
+      )}
 
       {pendingShare ? (
-        <Card className="border-primary/40 bg-primary/5" data-testid="admin-pending-share-banner">
-          <CardHeader className="pb-3">
-            <div className="flex items-center justify-between">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <FileText className="h-4 w-4 text-primary" />
-                待处理的系统分享内容
-              </CardTitle>
-              <Button variant="ghost" size="sm" onClick={onClearShare}>
-                清除
-              </Button>
-            </div>
-            <CardDescription>
-              来自 PWA Share Target 的文本与文件已自动预填至下方上传面板。
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {pendingShare.text ? (
-              <pre className="max-h-32 overflow-auto rounded-lg border bg-background p-3 font-mono text-xs">
-                {pendingShare.text}
-              </pre>
-            ) : null}
-            {pendingShare.files.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {pendingShare.files.map((f, idx) => (
-                  <Badge key={`${f.name}-${idx}`} variant="secondary">
-                    {f.name} ({formatBytes(f.blob.size)})
-                  </Badge>
-                ))}
-              </div>
-            ) : null}
-          </CardContent>
-        </Card>
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary/5 px-3.5 py-2 text-xs"
+          data-testid="admin-pending-share-banner"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <FileText className="h-4 w-4 shrink-0 text-primary" />
+            <span className="font-medium truncate">
+              已填入系统分享内容
+              {pendingShare.files.length > 0 ? ` (${pendingShare.files.length} 个文件)` : ''}
+            </span>
+          </div>
+          <Button variant="ghost" size="sm" onClick={onClearShare} className="h-7 px-2 text-xs">
+            清除
+          </Button>
+        </div>
       ) : null}
-
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">R2 总存储占用</CardTitle>
-            <HardDrive className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold tabular-nums" data-testid="stat-total-bytes">
-              {stats ? formatBytes(stats.totalBytes) : '—'}
-            </div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              文件 + Live 讨论区 + Pipe 归档
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Drop 有效批次</CardTitle>
-            <FolderKanban className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold tabular-nums" data-testid="stat-active-records">
-              {stats ? stats.activeRecordsCount : '—'}
-            </div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {stats ? `${stats.completedFilesCount} 个已落盘文件 (${formatBytes(stats.filesBytes)})` : '加载中...'}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">活跃 HTTP Pipes</CardTitle>
-            <Radio className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold tabular-nums">
-              {stats ? stats.activePipesCount : '—'}
-            </div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {stats ? `归档占用 ${formatBytes(stats.pipesBytes)}` : '加载中...'}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">活跃 Live 会话</CardTitle>
-            <Activity className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold tabular-nums">
-              {stats ? stats.activeLivesCount : '—'}
-            </div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {stats ? `讨论区归档 ${formatBytes(stats.liveChatsBytes)}` : '加载中...'}
-            </p>
-          </CardContent>
-        </Card>
-      </div>
 
       <UploadComposer
         isAdmin={true}
@@ -153,6 +159,74 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
           queryClient.invalidateQueries({ queryKey: ['admin', 'records'] });
         }}
       />
+
+      {recentItems.length > 0 ? (
+        <div className="rounded-xl border bg-card">
+          <div className="flex items-center justify-between border-b px-4 py-2.5">
+            <span className="text-xs font-medium text-muted-foreground">最近投递</span>
+            <Link
+              href="/admin/drops"
+              className="flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+            >
+              全部文件
+              <ArrowRight className="h-3 w-3" />
+            </Link>
+          </div>
+          <div className="divide-y">
+            {recentItems.map((item) => {
+              const firstFile = item.files[0];
+              const title = firstFile
+                ? firstFile.relativePath.split('/').pop() || firstFile.relativePath
+                : item.slug;
+              return (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-3 px-4 py-2 text-xs hover:bg-muted/30"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-medium truncate">{title}</span>
+                    {item.files.length > 1 ? (
+                      <Badge variant="secondary" className="h-5 px-1.5 text-[10px]">
+                        {item.files.length} 文件
+                      </Badge>
+                    ) : null}
+                    <span
+                      className="hidden sm:inline text-muted-foreground shrink-0"
+                      title={formatTime(item.createdAt)}
+                    >
+                      {formatRelativeTime(item.createdAt)}
+                    </span>
+                    <span className="hidden md:inline tabular-nums text-muted-foreground shrink-0">
+                      {formatBytes(item.totalSize)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="复制链接"
+                      onClick={() => copyUrl(item.id, item.slug)}
+                      className="h-7 w-7"
+                    >
+                      {copiedId === item.id ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-500" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                    </Button>
+                    <Button asChild variant="ghost" size="icon" aria-label="打开" className="h-7 w-7">
+                      <a href={`/f/${item.slug}`} target="_blank" rel="noreferrer">
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { signScopedToken, verifyScopedToken } from '../src/lib/auth';
+import { renderMarkdownViewerHtml } from '../src/lib/markdown-page';
 import { getSlicedStream, parseHttpRange } from '../src/lib/r2';
 import { createSeekableTarball } from '../src/lib/tarball';
 
@@ -119,5 +121,29 @@ describe('Phase 2: Range Parsing, Stream Slicing & Seekable Tarball', () => {
 
     // Invalid range returns null
     expect(tarball.getReader(`bytes=${tarball.size}-`)).toBeNull();
+  });
+
+  it('signs and verifies scoped tarball download tickets strictly by sorted ids', async () => {
+    const env = { PASSWORD: 'secret-pw', SESSION_SECRET: 'session-sec' };
+    const scope = 'tarball:id1,id2';
+    const ticket = await signScopedToken(env, scope, 120);
+
+    expect(await verifyScopedToken(env, ticket, 'tarball:id1,id2')).toBe(true);
+    expect(await verifyScopedToken(env, ticket, 'tarball:id1')).toBe(false);
+    expect(await verifyScopedToken(env, `${ticket}tamper`, 'tarball:id1,id2')).toBe(false);
+  });
+
+  it('renders Markdown viewer HTML with safe inline code, images, relative links, and no header h1', () => {
+    const html = renderMarkdownViewerHtml({
+      title: 'guide.md',
+      rawHref: '/f/abc?raw=1',
+      downloadHref: '/f/abc?download=1',
+      markdownText: '# Main Title\n\n`a * b * c` and ![img](./pic.png) and [doc](./next.md)',
+    });
+    expect(html).not.toContain('<h1>guide.md</h1>');
+    expect(html).toContain('id="copy-raw-btn"');
+    expect(html).toContain('download');
+    expect(html).toContain('!['); // embedded in JSON source, and script protects inline code & images
+    expect(html).toContain('isSafeUrl');
   });
 });

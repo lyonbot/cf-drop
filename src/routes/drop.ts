@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono';
 import { createDb } from '../db';
 import type { FileItemsTable } from '../db/types';
 import type { AppEnv } from '../env';
-import { resolveAuthState } from '../lib/auth';
+import { resolveAuthState, verifyScopedToken } from '../lib/auth';
 import {
   renderDirectoryIndexHtml,
   renderMarkdownViewerHtml,
@@ -67,6 +67,16 @@ function buildDirectoryEntries(
   return [...dirEntries, ...items];
 }
 
+function buildContentDisposition(
+  disposition: 'inline' | 'attachment',
+  relativePath: string
+): string {
+  const filename = relativePath.split('/').pop() || 'file';
+  const safeAscii = filename.replace(/[^\x20-\x7E]/g, '_').replace(/["\\;\r\n]/g, '_');
+  const encoded = encodeURIComponent(filename);
+  return `${disposition}; filename="${safeAscii}"; filename*=UTF-8''${encoded}`;
+}
+
 async function serveFileItem(
   c: Context<AppEnv>,
   file: FileItemsTable,
@@ -74,12 +84,14 @@ async function serveFileItem(
   url: URL
 ): Promise<Response> {
   const isRaw = url.searchParams.get('raw') === '1';
+  const isDownload = url.searchParams.get('download') === '1';
   const rangeHeader = c.req.header('range');
   const ua = c.req.header('user-agent');
 
   if (
     c.req.method === 'GET' &&
     !isRaw &&
+    !isDownload &&
     !rangeHeader &&
     isMarkdownPath(file.relative_path) &&
     isBrowserUserAgent(ua)
@@ -89,9 +101,12 @@ async function serveFileItem(
     const mdText = await obj.text();
     const rawUrl = new URL(url.toString());
     rawUrl.searchParams.set('raw', '1');
+    const dlUrl = new URL(url.toString());
+    dlUrl.searchParams.set('download', '1');
     const html = renderMarkdownViewerHtml({
       title: file.relative_path,
       rawHref: rawUrl.pathname + rawUrl.search,
+      downloadHref: dlUrl.pathname + dlUrl.search,
       markdownText: mdText,
     });
     const headers = new Headers();
@@ -99,6 +114,8 @@ async function serveFileItem(
     applyDropSecurityHeaders(headers, 'text/html', isPublic);
     return new Response(html, { status: 200, headers });
   }
+
+  const disposition = isDownload ? 'attachment' : 'inline';
 
   if (rangeHeader) {
     const headObj = await c.env.MY_BUCKET.head(file.r2_key);
@@ -120,6 +137,7 @@ async function serveFileItem(
     const contentType = file.mime_type || 'application/octet-stream';
     headers.set('Content-Type', contentType);
     headers.set('Accept-Ranges', 'bytes');
+    headers.set('Content-Disposition', buildContentDisposition(disposition, file.relative_path));
     headers.set(
       'Content-Range',
       `bytes ${parsedRange.start}-${parsedRange.end - 1}/${headObj.size}`
@@ -141,6 +159,7 @@ async function serveFileItem(
   headers.set('Content-Type', contentType);
   headers.set('Content-Length', String(obj.size));
   headers.set('Accept-Ranges', 'bytes');
+  headers.set('Content-Disposition', buildContentDisposition(disposition, file.relative_path));
   applyDropSecurityHeaders(headers, contentType, isPublic);
 
   return new Response(c.req.method === 'HEAD' ? null : (obj.body as unknown as BodyInit), {
@@ -173,10 +192,14 @@ async function handleDropRequest(c: Context<AppEnv>): Promise<Response> {
   }
 
   const isPublic = record.is_public === 1;
+  const ticket = url.searchParams.get('ticket');
   if (!isPublic) {
-    const auth = await resolveAuthState(c);
-    if (!auth.isAdmin) {
-      return c.text('Forbidden', 403);
+    const validTicket = ticket ? await verifyScopedToken(c.env, ticket, `drop:${slug}`) : false;
+    if (!validTicket) {
+      const auth = await resolveAuthState(c);
+      if (!auth.isAdmin) {
+        return c.text('Forbidden', 403);
+      }
     }
   }
 
@@ -190,7 +213,7 @@ async function handleDropRequest(c: Context<AppEnv>): Promise<Response> {
 
   // Exclude internal tldraw media assets from directory browsing unless accessed directly
   const visibleFiles = files.filter((f) => !f.relative_path.startsWith('.tldraw-assets/'));
-  if (files.length === 0) {
+  if (files.length === 0 || (visibleFiles.length === 0 && !url.pathname.includes('.tldraw-assets/'))) {
     return c.text('Not found', 404);
   }
 
@@ -259,12 +282,19 @@ async function handleDropRequest(c: Context<AppEnv>): Promise<Response> {
     }
   }
 
-  const entries = buildDirectoryEntries(visibleFiles, dirPrefix);
+  const ticketQuery = ticket ? `?ticket=${encodeURIComponent(ticket)}` : '';
+  const entries = buildDirectoryEntries(visibleFiles, dirPrefix).map((entry) => ({
+    ...entry,
+    href: `${entry.href}${ticketQuery}`,
+    downloadHref: entry.isDir
+      ? undefined
+      : `${entry.href}?download=1${ticket ? `&ticket=${encodeURIComponent(ticket)}` : ''}`,
+  }));
   const html = renderDirectoryIndexHtml({
     slug,
     dirPath: dirPrefix,
     entries,
-    parentHref: normalizedSub ? '../' : null,
+    parentHref: normalizedSub ? `../${ticketQuery}` : null,
   });
   const headers = new Headers();
   headers.set('Content-Type', 'text/html; charset=utf-8');

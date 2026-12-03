@@ -16,3 +16,20 @@ export function formatTime(ms: number | null | undefined): string {
   if (!ms) return '-';
   return dayjs(ms).format('YYYY-MM-DD HH:mm');
 }
+
+export function formatRelativeTime(ms: number | null | undefined): string {
+  if (!ms) return '-';
+  const diffMs = Date.now() - ms;
+  if (diffMs < 60_000) return '刚刚';
+  if (diffMs < 3_600_000) return `${Math.floor(diffMs / 60_000)} 分钟前`;
+  if (diffMs < 86_400_000) return `${Math.floor(diffMs / 3_600_000)} 小时前`;
+  const target = dayjs(ms);
+  const now = dayjs();
+  if (now.startOf('day').diff(target.startOf('day'), 'day') === 1) {
+    return `昨天 ${target.format('HH:mm')}`;
+  }
+  if (target.year() === now.year()) {
+    return target.format('MM-DD HH:mm');
+  }
+  return target.format('YYYY-MM-DD');
+}

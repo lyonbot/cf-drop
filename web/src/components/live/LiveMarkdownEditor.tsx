@@ -5,13 +5,13 @@ import { EditorView, basicSetup } from 'codemirror';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import {
+  ArrowUpDown,
   Bold,
   Code,
   Heading2,
   Italic,
   Link as LinkIcon,
   Table as TableIcon,
-  Unlink,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { yCollab } from 'y-codemirror.next';
@@ -63,6 +63,8 @@ export function LiveMarkdownEditor({
   const [scrollSync, setScrollSync] = useState(true);
   const [previewText, setPreviewText] = useState(fallbackText ?? '');
 
+  const scrollSyncRef = useRef(scrollSync);
+  scrollSyncRef.current = scrollSync;
   const editorHostRef = useRef<HTMLDivElement>(null);
   const previewPaneRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -73,7 +75,6 @@ export function LiveMarkdownEditor({
   const ydocRef = useRef<Y.Doc | null>(null);
   const awarenessRef = useRef<awarenessProtocol.Awareness | null>(null);
 
-  // Enforce mobile constraint: no split pane on < 768px
   const effectiveMode = isMobile && mode === 'split' ? 'edit' : mode;
 
   useEffect(() => {
@@ -154,7 +155,7 @@ export function LiveMarkdownEditor({
     viewRef.current = view;
 
     const onScrollerScroll = () => {
-      if (!scrollSync || syncLockRef.current || !previewPaneRef.current) return;
+      if (!scrollSyncRef.current || syncLockRef.current || !previewPaneRef.current) return;
       const scroller = view.scrollDOM;
       const maxScroll = scroller.scrollHeight - scroller.clientHeight;
       if (maxScroll <= 0) return;
@@ -180,7 +181,6 @@ export function LiveMarkdownEditor({
     };
   }, []);
 
-  // Update theme dynamically
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
@@ -189,7 +189,6 @@ export function LiveMarkdownEditor({
     });
   }, [resolvedTheme]);
 
-  // Update readOnly dynamically
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
@@ -198,7 +197,6 @@ export function LiveMarkdownEditor({
     });
   }, [readOnly]);
 
-  // Update local awareness nickname dynamically
   useEffect(() => {
     const awareness = awarenessRef.current;
     if (!awareness) return;
@@ -206,7 +204,6 @@ export function LiveMarkdownEditor({
     awareness.setLocalStateField('user', { ...prev, name: nickname });
   }, [nickname]);
 
-  // Wire WebSocket Yjs Sync + Awareness protocol
   useEffect(() => {
     const ydoc = ydocRef.current;
     const awareness = awarenessRef.current;
@@ -216,6 +213,13 @@ export function LiveMarkdownEditor({
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(data.slice());
       }
+    };
+
+    const sendSyncStep1 = () => {
+      const encoder = encoding.createEncoder();
+      encoding.writeVarUint(encoder, 0);
+      syncProtocol.writeSyncStep1(encoder, ydoc);
+      sendBinary(encoding.toUint8Array(encoder));
     };
 
     const onYDocUpdate = (update: Uint8Array, origin: unknown) => {
@@ -277,19 +281,17 @@ export function LiveMarkdownEditor({
     ydoc.on('update', onYDocUpdate);
     awareness.on('update', onAwarenessUpdate);
     ws.addEventListener('message', onWsMessage);
+    ws.addEventListener('open', sendSyncStep1);
 
-    // Send SyncStep1 if already open
     if (ws.readyState === WebSocket.OPEN) {
-      const encoder = encoding.createEncoder();
-      encoding.writeVarUint(encoder, 0);
-      syncProtocol.writeSyncStep1(encoder, ydoc);
-      sendBinary(encoding.toUint8Array(encoder));
+      sendSyncStep1();
     }
 
     return () => {
       ydoc.off('update', onYDocUpdate);
       awareness.off('update', onAwarenessUpdate);
       ws.removeEventListener('message', onWsMessage);
+      ws.removeEventListener('open', sendSyncStep1);
     };
   }, [ws, onDirtyChange]);
 
@@ -299,32 +301,62 @@ export function LiveMarkdownEditor({
     const sel = view.state.selection.main;
     const selectedText = view.state.sliceDoc(sel.from, sel.to);
     let insert = '';
+    let anchor = sel.from;
+    let head = sel.from;
 
     if (kind === 'bold') {
-      insert = `**${selectedText || '粗体文本'}**`;
+      const inner = selectedText || '粗体文本';
+      insert = `**${inner}**`;
+      anchor = sel.from + 2;
+      head = selectedText ? sel.from + insert.length : anchor + inner.length;
     } else if (kind === 'italic') {
-      insert = `*${selectedText || '斜体文本'}*`;
+      const inner = selectedText || '斜体文本';
+      insert = `*${inner}*`;
+      anchor = sel.from + 1;
+      head = selectedText ? sel.from + insert.length : anchor + inner.length;
     } else if (kind === 'code') {
-      insert = selectedText.includes('\n')
-        ? `\`\`\`\n${selectedText}\n\`\`\``
-        : `\`${selectedText || 'code'}\``;
+      if (selectedText.includes('\n')) {
+        insert = `\`\`\`\n${selectedText}\n\`\`\``;
+        anchor = sel.from + insert.length;
+        head = anchor;
+      } else {
+        const inner = selectedText || 'code';
+        insert = `\`${inner}\``;
+        anchor = sel.from + 1;
+        head = selectedText ? sel.from + insert.length : anchor + inner.length;
+      }
     } else if (kind === 'heading') {
-      insert = `## ${selectedText || '标题'}`;
+      const inner = selectedText || '标题';
+      insert = `## ${inner}`;
+      anchor = sel.from + 3;
+      head = selectedText ? sel.from + insert.length : anchor + inner.length;
     } else if (kind === 'link') {
-      insert = `[${selectedText || '链接文本'}](https://)`;
+      const label = selectedText || '链接文本';
+      insert = `[${label}](https://)`;
+      if (selectedText) {
+        anchor = sel.from + label.length + 3;
+        head = sel.from + insert.length - 1;
+      } else {
+        anchor = sel.from + 1;
+        head = anchor + label.length;
+      }
     } else if (kind === 'table') {
       insert = `\n| 列1 | 列2 |\n| --- | --- |\n| 内容 | 内容 |\n`;
+      anchor = sel.from + insert.length;
+      head = anchor;
     }
 
     view.dispatch({
       changes: { from: sel.from, to: sel.to, insert },
-      selection: { anchor: sel.from + insert.length },
+      selection: { anchor, head },
     });
     view.focus();
   }
 
   function handlePreviewScroll() {
-    if (!scrollSync || syncLockRef.current || !previewPaneRef.current || !viewRef.current) return;
+    if (!scrollSyncRef.current || syncLockRef.current || !previewPaneRef.current || !viewRef.current) {
+      return;
+    }
     const pEl = previewPaneRef.current;
     const maxScroll = pEl.scrollHeight - pEl.clientHeight;
     if (maxScroll <= 0) return;
@@ -337,6 +369,8 @@ export function LiveMarkdownEditor({
     });
   }
 
+  const formatDisabled = readOnly || effectiveMode === 'preview';
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* Sub-toolbar */}
@@ -348,16 +382,18 @@ export function LiveMarkdownEditor({
           data-testid="md-format-bar"
           className={cn(
             'flex items-center gap-0.5 overflow-x-auto',
-            (readOnly || effectiveMode === 'preview') && 'pointer-events-none opacity-40'
+            formatDisabled && 'opacity-40'
           )}
         >
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            className="h-7 w-7"
+            disabled={formatDisabled}
+            className="h-8 w-8 md:h-7 md:w-7"
             onClick={() => applyFormat('bold')}
             data-testid="md-format-bold"
+            aria-label="粗体"
             title="粗体"
           >
             <Bold className="h-3.5 w-3.5" />
@@ -366,9 +402,11 @@ export function LiveMarkdownEditor({
             type="button"
             variant="ghost"
             size="icon"
-            className="h-7 w-7"
+            disabled={formatDisabled}
+            className="h-8 w-8 md:h-7 md:w-7"
             onClick={() => applyFormat('italic')}
             data-testid="md-format-italic"
+            aria-label="斜体"
             title="斜体"
           >
             <Italic className="h-3.5 w-3.5" />
@@ -377,9 +415,11 @@ export function LiveMarkdownEditor({
             type="button"
             variant="ghost"
             size="icon"
-            className="h-7 w-7"
+            disabled={formatDisabled}
+            className="h-8 w-8 md:h-7 md:w-7"
             onClick={() => applyFormat('code')}
             data-testid="md-format-code"
+            aria-label="代码"
             title="代码"
           >
             <Code className="h-3.5 w-3.5" />
@@ -388,9 +428,11 @@ export function LiveMarkdownEditor({
             type="button"
             variant="ghost"
             size="icon"
-            className="h-7 w-7"
+            disabled={formatDisabled}
+            className="h-8 w-8 md:h-7 md:w-7"
             onClick={() => applyFormat('heading')}
             data-testid="md-format-heading"
+            aria-label="标题"
             title="标题"
           >
             <Heading2 className="h-3.5 w-3.5" />
@@ -399,9 +441,11 @@ export function LiveMarkdownEditor({
             type="button"
             variant="ghost"
             size="icon"
-            className="h-7 w-7"
+            disabled={formatDisabled}
+            className="h-8 w-8 md:h-7 md:w-7"
             onClick={() => applyFormat('link')}
             data-testid="md-format-link"
+            aria-label="链接"
             title="链接"
           >
             <LinkIcon className="h-3.5 w-3.5" />
@@ -410,9 +454,11 @@ export function LiveMarkdownEditor({
             type="button"
             variant="ghost"
             size="icon"
-            className="h-7 w-7"
+            disabled={formatDisabled}
+            className="h-8 w-8 md:h-7 md:w-7"
             onClick={() => applyFormat('table')}
             data-testid="md-format-table"
+            aria-label="表格"
             title="表格"
           >
             <TableIcon className="h-3.5 w-3.5" />
@@ -428,9 +474,10 @@ export function LiveMarkdownEditor({
               className="h-7 w-7"
               onClick={() => setScrollSync((s) => !s)}
               data-testid="md-scroll-sync-toggle"
+              aria-label={scrollSync ? '关闭滚动同步' : '开启滚动同步'}
               title={scrollSync ? '已开启滚动同步' : '开启滚动同步'}
             >
-              {scrollSync ? <LinkIcon className="h-3.5 w-3.5" /> : <Unlink className="h-3.5 w-3.5" />}
+              <ArrowUpDown className={cn('h-3.5 w-3.5', !scrollSync && 'opacity-50')} />
             </Button>
           ) : null}
 
@@ -446,7 +493,10 @@ export function LiveMarkdownEditor({
               </TabsList>
             </Tabs>
           ) : (
-            <Tabs value={effectiveMode} onValueChange={(v) => setMode(v as 'split' | 'edit' | 'preview')}>
+            <Tabs
+              value={effectiveMode}
+              onValueChange={(v) => setMode(v as 'split' | 'edit' | 'preview')}
+            >
               <TabsList className="h-7" data-testid="md-mode-switcher">
                 <TabsTrigger value="split" className="h-6 px-2 text-xs">
                   分栏

@@ -283,7 +283,7 @@ test.describe('Phase 3 Acceptance (HTTP Pipe Module)', () => {
     await request.put(`${BASE_URL}/api/admin/settings`, {
       headers: { 'X-Password': ADMIN_PASSWORD },
       data: {
-        anonPipe: { enabled: true, limitBytes: 500, resetUsage: true },
+        anonPipe: { enabled: true, limitBytes: 500, resetUsage: true, durationMinutes: 0 },
       },
     });
 

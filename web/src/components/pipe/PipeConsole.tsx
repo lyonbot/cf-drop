@@ -1,7 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowDown,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
+  Download,
+  Loader2,
+  Lock,
   Pause,
   Play,
   PowerOff,
@@ -10,18 +16,44 @@ import {
   Send,
   Terminal,
   Trash2,
+  Upload,
+  WrapText,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type KeyboardEvent,
+} from 'react';
 import { toast } from 'sonner';
 import { ADMIN_CSRF_HEADER, ADMIN_CSRF_VALUE } from '@shared/schemas';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { api } from '@/lib/api';
-import { formatBytes, formatTime } from '@/lib/format';
+import { formatBytes, formatRelativeTime, formatTime } from '@/lib/format';
+import { cn } from '@/lib/utils';
+
+const MAX_PREVIEW_BYTES = 2 * 1024 * 1024; // 2 MB rolling browser preview cap
+const CLOSED_PARTIAL_PREVIEW_BYTES = 256 * 1024; // 256 KB partial preview for huge closed archives
 
 function formatHexDump(bytes: Uint8Array): string {
   if (bytes.byteLength === 0) return '';
@@ -50,7 +82,7 @@ function parseHexInput(input: string): Uint8Array {
   const cleaned = input.replace(/0x/gi, '').replace(/[^0-9a-fA-F]/g, '');
   if (!cleaned) return new Uint8Array(0);
   if (cleaned.length % 2 !== 0) {
-    throw new Error('Hex 输入长度必须为偶数个十六进制字符');
+    throw new Error('Hex 长度须为偶数');
   }
   const out = new Uint8Array(cleaned.length / 2);
   for (let i = 0; i < out.length; i++) {
@@ -59,22 +91,55 @@ function parseHexInput(input: string): Uint8Array {
   return out;
 }
 
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+type StreamState = 'idle' | 'connecting' | 'live' | 'paused' | 'ended' | 'error';
+
 interface PipeConsoleProps {
   pipeId: string;
   isAdmin: boolean;
   canCreateAnon: boolean;
+  configLoading?: boolean;
+  onOpenLogin?: () => void;
 }
 
-export function PipeConsole({ pipeId, isAdmin, canCreateAnon }: PipeConsoleProps) {
+export function PipeConsole({
+  pipeId,
+  isAdmin,
+  canCreateAnon,
+  configLoading = false,
+  onOpenLogin,
+}: PipeConsoleProps) {
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<'text' | 'hex'>('text');
   const [replay, setReplay] = useState(true);
   const [streaming, setStreaming] = useState(true);
+  const [streamState, setStreamState] = useState<StreamState>('idle');
+  const [reconnectNonce, setReconnectNonce] = useState(0);
   const [rawChunks, setRawChunks] = useState<Uint8Array[]>([]);
+  const [truncated, setTruncated] = useState(false);
   const [writeInput, setWriteInput] = useState('');
+  const [appendNewline, setAppendNewline] = useState(false);
+  const [enterToSend, setEnterToSend] = useState(false);
+  const [wrapLines, setWrapLines] = useState(true);
+  const [autoScroll, setAutoScroll] = useState(true);
+  const [showCliBar, setShowCliBar] = useState(false);
+  const [creatingHere, setCreatingHere] = useState(false);
+  const [closingPipe, setClosingPipe] = useState(false);
   const [sending, setSending] = useState(false);
-  const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [largeArchiveRequested, setLargeArchiveRequested] = useState(false);
+
   const abortRef = useRef<AbortController | null>(null);
+  const outputRef = useRef<HTMLPreElement | null>(null);
+  const fileUploadRef = useRef<HTMLInputElement | null>(null);
 
   const infoQuery = useQuery({
     queryKey: ['pipe', 'info', pipeId],
@@ -84,55 +149,113 @@ export function PipeConsole({ pipeId, isAdmin, canCreateAnon }: PipeConsoleProps
       if (!res.ok) throw new Error('Failed to load pipe info');
       return res.json();
     },
-    refetchInterval: 4000,
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      return data?.status === 'closed' ? false : 4000;
+    },
   });
 
   const info = infoQuery.data;
+  const infoId = info?.id;
+  const infoStatus = info?.status;
+  const infoR2Size = info?.r2SizeBytes ?? 0;
+  const isLargeClosedArchive = infoStatus === 'closed' && infoR2Size > MAX_PREVIEW_BYTES;
 
-  const startStream = useCallback(() => {
+  const appendChunk = useCallback((chunk: Uint8Array) => {
+    setRawChunks((prev) => {
+      const next = [...prev, chunk];
+      let total = next.reduce((acc, c) => acc + c.byteLength, 0);
+      let didTrim = false;
+      while (total > MAX_PREVIEW_BYTES && next.length > 1) {
+        const shifted = next.shift()!;
+        total -= shifted.byteLength;
+        didTrim = true;
+      }
+      if (didTrim) setTruncated(true);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
     abortRef.current?.abort();
-    if (!info) return;
+    if (!infoId || !infoStatus) {
+      setStreamState('idle');
+      return;
+    }
+
+    if (isLargeClosedArchive && !largeArchiveRequested) {
+      setStreamState('ended');
+      return;
+    }
+
+    if (!streaming && infoStatus === 'active') {
+      setStreamState('paused');
+      return;
+    }
 
     const controller = new AbortController();
     abortRef.current = controller;
 
-    const query = info.status === 'closed' ? '?once=1' : replay ? '?replay=1' : '?raw=1';
+    // Clear previous buffer when opening a replay or closed archive snapshot so history never duplicates
+    if (infoStatus === 'closed' || replay) {
+      setRawChunks([]);
+      setTruncated(false);
+    }
+
+    setStreamState('connecting');
+    const query = infoStatus === 'closed' ? '?once=1' : replay ? '?replay=1' : '?raw=1';
+    const headers: Record<string, string> = { Accept: 'application/octet-stream' };
+    if (isLargeClosedArchive) {
+      headers.Range = `bytes=0-${CLOSED_PARTIAL_PREVIEW_BYTES - 1}`;
+      setTruncated(true);
+    }
+
     fetch(`/pipe/${encodeURIComponent(pipeId)}${query}`, {
       signal: controller.signal,
-      headers: { Accept: 'application/octet-stream' },
+      headers,
     })
       .then(async (res) => {
-        if (!res.ok || !res.body) return;
+        if (!res.ok || !res.body) {
+          setStreamState('error');
+          return;
+        }
+        setStreamState(infoStatus === 'closed' ? 'ended' : 'live');
         const reader = res.body.getReader();
         while (true) {
           const { value, done } = await reader.read();
-          if (done) break;
+          if (done) {
+            if (!controller.signal.aborted) {
+              setStreamState('ended');
+              void queryClient.invalidateQueries({ queryKey: ['pipe', 'info', pipeId] });
+            }
+            break;
+          }
           if (value && value.byteLength > 0) {
-            setRawChunks((prev) => {
-              const next = [...prev, value];
-              // Keep browser console view bounded to last 200 chunks
-              return next.length > 200 ? next.slice(-200) : next;
-            });
+            appendChunk(value);
           }
         }
       })
       .catch((err) => {
         if ((err as Error).name !== 'AbortError') {
-          console.warn('Pipe stream ended:', err);
+          setStreamState('error');
         }
       });
-  }, [info?.id, info?.status, pipeId, replay]);
 
-  useEffect(() => {
-    if (!streaming || !info) {
-      abortRef.current?.abort();
-      return;
-    }
-    startStream();
     return () => {
-      abortRef.current?.abort();
+      controller.abort();
     };
-  }, [streaming, startStream, info]);
+  }, [
+    pipeId,
+    infoId,
+    infoStatus,
+    isLargeClosedArchive,
+    largeArchiveRequested,
+    replay,
+    streaming,
+    reconnectNonce,
+    appendChunk,
+    queryClient,
+  ]);
 
   const combinedBytes = useMemo(() => {
     const total = rawChunks.reduce((acc, c) => acc + c.byteLength, 0);
@@ -148,47 +271,91 @@ export function PipeConsole({ pipeId, isAdmin, canCreateAnon }: PipeConsoleProps
   const renderedOutput = useMemo(() => {
     if (combinedBytes.byteLength === 0) return '';
     if (mode === 'hex') return formatHexDump(combinedBytes);
-    return new TextDecoder().decode(combinedBytes);
+    return new TextDecoder('utf-8', { fatal: false }).decode(combinedBytes);
   }, [combinedBytes, mode]);
 
+  // Auto-scroll to bottom when new output arrives
+  useEffect(() => {
+    if (!autoScroll || !outputRef.current) return;
+    outputRef.current.scrollTop = outputRef.current.scrollHeight;
+  }, [renderedOutput, autoScroll]);
+
+  function handleOutputScroll() {
+    const el = outputRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distanceFromBottom > 36 && autoScroll) {
+      setAutoScroll(false);
+    } else if (distanceFromBottom <= 12 && !autoScroll) {
+      setAutoScroll(true);
+    }
+  }
+
+  const writeValidation = useMemo(() => {
+    if (!writeInput) return { bytes: 0, error: null as string | null };
+    if (mode === 'hex') {
+      try {
+        const parsed = parseHexInput(writeInput);
+        return { bytes: parsed.byteLength, error: null as string | null };
+      } catch (err) {
+        return { bytes: 0, error: (err as Error).message };
+      }
+    }
+    const textToSend = appendNewline ? `${writeInput}\n` : writeInput;
+    return { bytes: new TextEncoder().encode(textToSend).byteLength, error: null as string | null };
+  }, [writeInput, mode, appendNewline]);
+
   async function handleCreateHere() {
-    const res = await api.pipes.$post({ json: { id: pipeId } });
+    if (creatingHere) return;
+    setCreatingHere(true);
+    try {
+      const res = await api.pipes.$post({ json: { id: pipeId } });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        toast.error(err.error || '创建 Pipe 失败');
+        return;
+      }
+      await queryClient.invalidateQueries({ queryKey: ['pipe', 'info', pipeId] });
+      toast.success(`管道 /pipe/${pipeId} 已创建`);
+    } catch {
+      toast.error('创建失败');
+    } finally {
+      setCreatingHere(false);
+    }
+  }
+
+  async function putBytesToPipe(bytes: Uint8Array): Promise<boolean> {
+    const bodyCopy = new Uint8Array(bytes.byteLength);
+    bodyCopy.set(bytes);
+    const res = await fetch(`/pipe/${encodeURIComponent(pipeId)}`, {
+      method: 'PUT',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        [ADMIN_CSRF_HEADER]: ADMIN_CSRF_VALUE,
+      },
+      body: new Blob([bodyCopy]),
+    });
+
     if (!res.ok) {
       const err = (await res.json().catch(() => ({}))) as { error?: string };
-      toast.error(err.error || '创建 Pipe 失败');
-      return;
+      throw new Error(err.error || `写入失败 (${res.status})`);
     }
-    await queryClient.invalidateQueries({ queryKey: ['pipe', 'info', pipeId] });
-    toast.success(`Pipe "${pipeId}" 已创建`);
+    return true;
   }
 
   async function handleSend() {
-    if (!writeInput.trim()) return;
+    if (writeInput.length === 0 || writeValidation.error || sending) return;
     setSending(true);
     try {
       const payloadBytes =
-        mode === 'hex' ? parseHexInput(writeInput) : new TextEncoder().encode(writeInput);
-      const bodyCopy = new Uint8Array(payloadBytes.byteLength);
-      bodyCopy.set(payloadBytes);
-
-      const res = await fetch(`/pipe/${encodeURIComponent(pipeId)}`, {
-        method: 'PUT',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          [ADMIN_CSRF_HEADER]: ADMIN_CSRF_VALUE,
-        },
-        body: new Blob([bodyCopy]),
-      });
-
-      if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error || `写入失败 (${res.status})`);
-      }
-
+        mode === 'hex'
+          ? parseHexInput(writeInput)
+          : new TextEncoder().encode(appendNewline ? `${writeInput}\n` : writeInput);
+      await putBytesToPipe(payloadBytes);
       setWriteInput('');
-      queryClient.invalidateQueries({ queryKey: ['pipe', 'info', pipeId] });
-      toast.success(`已写入 ${payloadBytes.byteLength} 字节`);
+      void queryClient.invalidateQueries({ queryKey: ['pipe', 'info', pipeId] });
+      toast.success(`已写入 ${formatBytes(payloadBytes.byteLength)}`);
     } catch (err) {
       toast.error((err as Error).message || '发送失败');
     } finally {
@@ -196,29 +363,84 @@ export function PipeConsole({ pipeId, isAdmin, canCreateAnon }: PipeConsoleProps
     }
   }
 
+  async function handleFileWrite(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setSending(true);
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      await putBytesToPipe(buf);
+      void queryClient.invalidateQueries({ queryKey: ['pipe', 'info', pipeId] });
+      toast.success(`已写入文件 ${file.name} (${formatBytes(buf.byteLength)})`);
+    } catch (err) {
+      toast.error((err as Error).message || '写入文件失败');
+    } finally {
+      setSending(false);
+    }
+  }
+
   async function handleClosePipe() {
-    const res = await api.admin.pipes[':id'].close.$post({ param: { id: pipeId } });
-    if (!res.ok) {
+    if (closingPipe) return;
+    setClosingPipe(true);
+    try {
+      const res = await api.admin.pipes[':id'].close.$post({ param: { id: pipeId } });
+      if (!res.ok) {
+        toast.error('关闭管道失败');
+        return;
+      }
+      await queryClient.invalidateQueries({ queryKey: ['pipe', 'info', pipeId] });
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
+      toast.success('管道已关闭并归档至 R2');
+    } catch {
       toast.error('关闭管道失败');
+    } finally {
+      setClosingPipe(false);
+    }
+  }
+
+  async function handleCopy(key: string, value: string, label: string) {
+    const ok = await copyText(value);
+    if (!ok) {
+      toast.error('复制失败');
       return;
     }
-    await queryClient.invalidateQueries({ queryKey: ['pipe', 'info', pipeId] });
-    await queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
-    toast.success('管道已关闭并完成 R2 归档');
+    setCopiedKey(key);
+    toast.success(label);
+    setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1500);
   }
 
-  async function copyCommand(label: string, cmd: string) {
-    await navigator.clipboard.writeText(cmd);
-    setCopiedCmd(label);
-    toast.success(`已复制 ${label} 命令`);
-    setTimeout(() => setCopiedCmd(null), 1500);
+  function handleWriteKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (enterToSend && e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      void handleSend();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault();
+      void handleSend();
+    }
   }
 
-  if (infoQuery.isLoading) {
+  if (infoQuery.isLoading || configLoading) {
     return (
       <Card>
-        <CardContent className="py-12 text-center text-sm text-muted-foreground">
-          正在连接管道 {pipeId}...
+        <CardContent className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          正在连接管道...
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (infoQuery.isError) {
+    return (
+      <Card>
+        <CardContent className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+          <p className="text-sm text-muted-foreground">加载管道信息失败</p>
+          <Button variant="outline" size="sm" onClick={() => infoQuery.refetch()}>
+            重试
+          </Button>
         </CardContent>
       </Card>
     );
@@ -226,62 +448,121 @@ export function PipeConsole({ pipeId, isAdmin, canCreateAnon }: PipeConsoleProps
 
   if (!info) {
     return (
-      <Card data-testid="pipe-not-found">
+      <Card data-testid="pipe-not-found" className="py-6">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
+          <CardTitle className="flex items-center gap-2 text-lg">
             <Radio className="h-5 w-5 text-muted-foreground" />
             管道 /{pipeId} 尚未创建
           </CardTitle>
           <CardDescription>
             {isAdmin || canCreateAnon
-              ? '点击下方按钮立即初始化该实时流式多播管道。'
-              : '当前未开启匿名创建管道权限，请先登录管理员账号。'}
+              ? '点击下方按钮即可初始化实时字节流管道。'
+              : '未开放匿名创建管道，请先登录管理员账号。'}
           </CardDescription>
         </CardHeader>
-        {isAdmin || canCreateAnon ? (
-          <CardContent>
-            <Button onClick={handleCreateHere} data-testid="init-pipe-button">
-              创建管道 /{pipeId}
+        <CardContent className="flex gap-2">
+          {isAdmin || canCreateAnon ? (
+            <Button
+              onClick={handleCreateHere}
+              disabled={creatingHere}
+              data-testid="init-pipe-button"
+              className="gap-1.5"
+            >
+              {creatingHere ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              创建 /{pipeId}
             </Button>
-          </CardContent>
-        ) : null}
+          ) : onOpenLogin ? (
+            <Button variant="outline" onClick={onOpenLogin} className="gap-1.5">
+              <Lock className="h-4 w-4" />
+              管理员登录
+            </Button>
+          ) : null}
+        </CardContent>
       </Card>
     );
   }
 
   const origin = window.location.origin;
   const pipeUrl = `${origin}/pipe/${encodeURIComponent(info.id)}`;
-  const readCmd = `curl -N "${pipeUrl}?replay=1"`;
+  const readReplayCmd = `curl -N "${pipeUrl}?replay=1"`;
+  const readRawCmd = `curl -N "${pipeUrl}?raw=1"`;
   const writeCmd = `echo "hello pipe" | curl -X PUT --data-binary @- "${pipeUrl}"`;
+  const downloadCmd = `curl -L "${pipeUrl}?once=1" -o "${info.id}.bin"`;
+
+  const statusIndicator =
+    streamState === 'live'
+      ? { color: 'bg-emerald-500 animate-pulse', text: '实时连接' }
+      : streamState === 'connecting'
+        ? { color: 'bg-amber-500 animate-pulse', text: '连接中' }
+        : streamState === 'paused'
+          ? { color: 'bg-amber-500', text: '已暂停' }
+          : streamState === 'error'
+            ? { color: 'bg-destructive', text: '连接断开' }
+            : { color: 'bg-muted-foreground/50', text: '已结束' };
 
   return (
-    <div className="space-y-6" data-testid="pipe-console">
-      {/* Header Status */}
-      <Card>
-        <CardHeader className="pb-4">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <Radio className="h-5 w-5 text-primary" />
-                <CardTitle className="font-mono text-xl">/pipe/{info.id}</CardTitle>
-                <Badge
-                  variant={info.status === 'active' ? 'default' : 'secondary'}
-                  data-testid="pipe-status-badge"
-                >
-                  {info.status === 'active' ? '活跃中' : '已关闭'}
+    <div className="space-y-4" data-testid="pipe-console">
+      {/* Compact Header + Telemetry */}
+      <Card className="py-4 gap-3">
+        <CardHeader className="px-4 sm:px-5 pb-0 space-y-2.5">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span
+                className={cn('h-2.5 w-2.5 shrink-0 rounded-full', statusIndicator.color)}
+                title={statusIndicator.text}
+              />
+              <h1 className="font-mono text-lg font-bold tracking-tight truncate">
+                /pipe/{info.id}
+              </h1>
+              <Badge
+                variant={info.status === 'active' ? 'default' : 'secondary'}
+                data-testid="pipe-status-badge"
+                className="text-xs"
+              >
+                {info.status === 'active' ? '活跃中' : '已关闭'}
+              </Badge>
+              {info.isAnon ? (
+                <Badge variant="outline" className="text-xs">
+                  匿名
                 </Badge>
-                {info.isAnon ? <Badge variant="outline">匿名管道</Badge> : null}
-              </div>
-              <CardDescription>
-                累计写入 {formatBytes(info.totalBytesWritten)} · 环形缓冲{' '}
-                {formatBytes(info.bufferedBytes)} · 订阅者 {info.activeSubscribers} · 创建于{' '}
-                {formatTime(info.createdAt)}
-              </CardDescription>
+              ) : null}
+              <span className="text-xs text-muted-foreground">{statusIndicator.text}</span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs">
-                <span className={mode === 'text' ? 'font-semibold text-foreground' : 'text-muted-foreground'}>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleCopy('url', pipeUrl, '管道链接已复制')}
+                className="h-8 gap-1.5 px-2.5 text-xs"
+              >
+                {copiedKey === 'url' ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-500" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+                复制链接
+              </Button>
+
+              <Button
+                type="button"
+                variant={showCliBar ? 'secondary' : 'outline'}
+                size="sm"
+                onClick={() => setShowCliBar((v) => !v)}
+                className="h-8 gap-1.5 px-2.5 text-xs"
+              >
+                <Terminal className="h-3.5 w-3.5" />
+                CLI
+                {showCliBar ? (
+                  <ChevronUp className="h-3 w-3" />
+                ) : (
+                  <ChevronDown className="h-3 w-3" />
+                )}
+              </Button>
+
+              <div className="flex items-center gap-2 rounded-lg border px-2.5 py-1 text-xs">
+                <span className={mode === 'text' ? 'font-semibold' : 'text-muted-foreground'}>
                   Text
                 </span>
                 <Switch
@@ -289,99 +570,156 @@ export function PipeConsole({ pipeId, isAdmin, canCreateAnon }: PipeConsoleProps
                   onCheckedChange={(checked) => setMode(checked ? 'hex' : 'text')}
                   data-testid="pipe-mode-switch"
                 />
-                <span className={mode === 'hex' ? 'font-semibold text-foreground' : 'text-muted-foreground'}>
-                  Binary (Hex)
+                <span className={mode === 'hex' ? 'font-semibold' : 'text-muted-foreground'}>
+                  Hex
                 </span>
               </div>
 
               {isAdmin && info.status === 'active' ? (
-                <Button
-                  type="button"
-                  variant="destructive"
-                  size="sm"
-                  onClick={handleClosePipe}
-                  data-testid="close-pipe-button"
-                  className="gap-1.5"
-                >
-                  <PowerOff className="h-3.5 w-3.5" />
-                  关闭并归档
-                </Button>
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      disabled={closingPipe}
+                      data-testid="close-pipe-button"
+                      className="h-8 gap-1.5 px-2.5 text-xs"
+                    >
+                      {closingPipe ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <PowerOff className="h-3.5 w-3.5" />
+                      )}
+                      关闭并归档
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>关闭并归档管道？</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        将关闭 /pipe/{info.id} 的所有写入与订阅连接，并将流式数据归档至 R2，关闭后无法再次写入。
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>取消</AlertDialogCancel>
+                      <AlertDialogAction
+                        variant="destructive"
+                        data-testid="confirm-close-pipe-button"
+                        onClick={handleClosePipe}
+                      >
+                        确认关闭
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
               ) : null}
             </div>
           </div>
 
-          {info.r2Key ? (
-            <div className="mt-2 rounded-lg border bg-muted/30 px-3 py-2 font-mono text-xs text-muted-foreground">
-              R2 归档对象: {info.r2Key} ({formatBytes(info.r2SizeBytes)})
-            </div>
+          {/* Telemetry Row */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
+            <span>写入 {formatBytes(info.totalBytesWritten)}</span>
+            <span>缓冲 {formatBytes(info.bufferedBytes)} / 30 MB</span>
+            <span>
+              在线 {info.activeWriters} 写入 · {info.activeSubscribers} 订阅
+            </span>
+            <span title={formatTime(info.createdAt)}>
+              创建于 {formatRelativeTime(info.createdAt)}
+            </span>
+            {info.r2Key ? (
+              <a
+                href={`/pipe/${encodeURIComponent(info.id)}?once=1`}
+                download={`${info.id}.bin`}
+                className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+              >
+                <Download className="h-3 w-3" />
+                下载归档 ({formatBytes(info.r2SizeBytes)})
+              </a>
+            ) : null}
+          </div>
+
+          {/* Collapsible CLI Commands */}
+          {showCliBar ? (
+            <Tabs defaultValue="replay" className="rounded-lg border bg-muted/30 p-3 gap-2">
+              <TabsList className="h-8">
+                <TabsTrigger value="replay" className="text-xs px-2.5">
+                  实时回放
+                </TabsTrigger>
+                <TabsTrigger value="tail" className="text-xs px-2.5">
+                  仅看新增
+                </TabsTrigger>
+                <TabsTrigger value="put" className="text-xs px-2.5">
+                  流式写入
+                </TabsTrigger>
+                <TabsTrigger value="once" className="text-xs px-2.5">
+                  下载快照
+                </TabsTrigger>
+              </TabsList>
+              {(
+                [
+                  ['replay', readReplayCmd],
+                  ['tail', readRawCmd],
+                  ['put', writeCmd],
+                  ['once', downloadCmd],
+                ] as const
+              ).map(([tabKey, cmd]) => (
+                <TabsContent key={tabKey} value={tabKey} className="mt-0">
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 overflow-x-auto whitespace-nowrap rounded bg-background px-2.5 py-1.5 font-mono text-xs border">
+                      {cmd}
+                    </code>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      aria-label="复制命令"
+                      onClick={() => handleCopy(tabKey, cmd, 'CLI 命令已复制')}
+                      className="h-8 w-8 shrink-0"
+                    >
+                      {copiedKey === tabKey ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-500" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                    </Button>
+                  </div>
+                </TabsContent>
+              ))}
+            </Tabs>
           ) : null}
         </CardHeader>
       </Card>
 
-      {/* curl Snippets */}
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-sm">
-              <Terminal className="h-4 w-4 text-primary" />
-              CLI 消费 (GET)
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex items-center justify-between gap-2">
-            <code className="truncate rounded bg-muted px-2.5 py-1.5 font-mono text-xs flex-1">
-              {readCmd}
-            </code>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              onClick={() => copyCommand('GET', readCmd)}
-            >
-              {copiedCmd === 'GET' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-            </Button>
-          </CardContent>
-        </Card>
+      {/* Main Full-Width Streaming Terminal */}
+      <Card className="overflow-hidden py-0 gap-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-2">
+          <div className="flex items-center gap-2 text-xs">
+            <span className="font-medium">实时输出流</span>
+            <span className="tabular-nums text-muted-foreground">
+              ({formatBytes(combinedBytes.byteLength)})
+            </span>
+            {truncated ? (
+              <Badge variant="outline" className="h-5 text-[10px] text-amber-600">
+                {isLargeClosedArchive ? '归档过大，仅预览头部' : '仅保留最近 2 MB'}
+              </Badge>
+            ) : null}
+          </div>
 
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-sm">
-              <Terminal className="h-4 w-4 text-primary" />
-              CLI 写入 (PUT)
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex items-center justify-between gap-2">
-            <code className="truncate rounded bg-muted px-2.5 py-1.5 font-mono text-xs flex-1">
-              {writeCmd}
-            </code>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              onClick={() => copyCommand('PUT', writeCmd)}
-            >
-              {copiedCmd === 'PUT' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Streaming Read & Write Panels */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card className="flex flex-col">
-          <CardHeader className="pb-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <CardTitle className="text-base">Streaming Read</CardTitle>
-              <div className="flex items-center gap-2">
-                <div className="flex items-center gap-1.5 text-xs">
-                  <Label htmlFor="pipe-replay" className="text-xs">
-                    Replay
-                  </Label>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {info.status === 'active' ? (
+              <>
+                <label className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs hover:bg-muted select-none">
                   <Switch
                     id="pipe-replay"
                     checked={replay}
                     onCheckedChange={setReplay}
                   />
-                </div>
+                  <Label htmlFor="pipe-replay" className="cursor-pointer text-xs">
+                    回放历史
+                  </Label>
+                </label>
+
                 <Button
                   type="button"
                   variant="outline"
@@ -392,79 +730,240 @@ export function PipeConsole({ pipeId, isAdmin, canCreateAnon }: PipeConsoleProps
                   {streaming ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
                   {streaming ? '暂停' : '继续'}
                 </Button>
+
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => {
-                    setRawChunks([]);
-                    if (streaming) startStream();
-                  }}
+                  onClick={() => setReconnectNonce((n) => n + 1)}
                   className="h-7 gap-1 px-2 text-xs"
                 >
                   <RotateCcw className="h-3 w-3" />
                   重连
                 </Button>
+              </>
+            ) : null}
+
+            {mode === 'text' ? (
+              <Button
+                type="button"
+                variant={wrapLines ? 'secondary' : 'ghost'}
+                size="sm"
+                onClick={() => setWrapLines((w) => !w)}
+                className="h-7 gap-1 px-2 text-xs"
+                title="切换自动换行"
+              >
+                <WrapText className="h-3 w-3" />
+                换行
+              </Button>
+            ) : null}
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={!renderedOutput}
+              onClick={() => handleCopy('output', renderedOutput, '输出内容已复制')}
+              className="h-7 gap-1 px-2 text-xs"
+            >
+              {copiedKey === 'output' ? (
+                <Check className="h-3 w-3 text-emerald-500" />
+              ) : (
+                <Copy className="h-3 w-3" />
+              )}
+              复制
+            </Button>
+
+            <Button asChild variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs">
+              <a href={`/pipe/${encodeURIComponent(info.id)}?once=1`} download={`${info.id}.bin`}>
+                <Download className="h-3 w-3" />
+                快照
+              </a>
+            </Button>
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="清空输出"
+              title="清空输出"
+              onClick={() => {
+                setRawChunks([]);
+                setTruncated(false);
+              }}
+              className="h-7 w-7 text-muted-foreground hover:text-destructive"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </div>
+
+        <div className="relative">
+          {isLargeClosedArchive && !largeArchiveRequested ? (
+            <div className="flex h-[320px] flex-col items-center justify-center gap-3 bg-zinc-950 p-6 text-center text-zinc-200">
+              <p className="text-sm font-medium">
+                归档文件较大 ({formatBytes(info.r2SizeBytes)})，避免浏览器卡顿未自动加载全文
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="secondary"
                   size="sm"
-                  onClick={() => setRawChunks([])}
-                  className="h-7 px-2 text-xs"
+                  onClick={() => setLargeArchiveRequested(true)}
                 >
-                  <Trash2 className="h-3 w-3" />
+                  预览前 256 KB
+                </Button>
+                <Button asChild size="sm" className="gap-1.5">
+                  <a
+                    href={`/pipe/${encodeURIComponent(info.id)}?once=1`}
+                    download={`${info.id}.bin`}
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    下载完整归档
+                  </a>
                 </Button>
               </div>
             </div>
-          </CardHeader>
-          <CardContent className="flex-1">
+          ) : (
             <pre
+              ref={outputRef}
+              onScroll={handleOutputScroll}
               data-testid="pipe-read-output"
-              className="h-72 overflow-auto rounded-xl border bg-zinc-950 p-3 font-mono text-xs text-zinc-100 whitespace-pre-wrap break-all"
+              className={cn(
+                'h-[380px] sm:h-[440px] overflow-auto bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-100',
+                mode === 'hex'
+                  ? 'whitespace-pre'
+                  : wrapLines
+                    ? 'whitespace-pre-wrap break-all'
+                    : 'whitespace-pre'
+              )}
             >
-              {renderedOutput || '等待管道数据流...'}
+              {renderedOutput || (
+                <span className="text-zinc-500">
+                  {info.status === 'closed'
+                    ? '该管道归档为空'
+                    : '等待数据流入... 可在下方直接输入，或点击右上角 CLI 获取 curl 命令'}
+                </span>
+              )}
             </pre>
-          </CardContent>
-        </Card>
+          )}
 
-        <Card className="flex flex-col">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">
-              Streaming Write ({mode === 'hex' ? 'Hex 字节模式' : 'UTF-8 文本模式'})
-            </CardTitle>
-            <CardDescription>
-              {mode === 'hex'
-                ? '输入十六进制字节（如 48 65 6c 6c 6f 或 deadbeef），底层按原始二进制发送。'
-                : '输入文本块并发送至管道，所有在线订阅端将实时接收。'}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-1 flex-col gap-3">
-            <Textarea
-              rows={9}
-              value={writeInput}
-              disabled={info.status === 'closed' || sending}
-              onChange={(e) => setWriteInput(e.target.value)}
-              placeholder={
-                mode === 'hex' ? '例如: 48 65 6c 6c 6f 0a' : '输入要广播的内容...'
-              }
-              className="flex-1 font-mono text-xs"
-              data-testid="pipe-write-input"
-            />
-            <div className="flex justify-end">
+          {!autoScroll && renderedOutput ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setAutoScroll(true);
+                if (outputRef.current) {
+                  outputRef.current.scrollTop = outputRef.current.scrollHeight;
+                }
+              }}
+              className="absolute bottom-3 right-4 h-7 gap-1 rounded-full shadow-md text-xs"
+            >
+              <ArrowDown className="h-3 w-3" />
+              最新
+            </Button>
+          ) : null}
+        </div>
+
+        {/* Docked Write Composer */}
+        {info.status === 'active' ? (
+          <div className="border-t bg-card p-3 sm:p-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">
+                  {mode === 'hex' ? 'Hex 字节发送' : 'UTF-8 文本发送'}
+                </span>
+                {writeValidation.error ? (
+                  <span className="text-destructive">{writeValidation.error}</span>
+                ) : writeInput ? (
+                  <span className="tabular-nums text-muted-foreground">
+                    {formatBytes(writeValidation.bytes)}
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                {mode === 'text' ? (
+                  <label className="flex cursor-pointer items-center gap-1.5 text-muted-foreground select-none">
+                    <Switch
+                      checked={appendNewline}
+                      onCheckedChange={setAppendNewline}
+                    />
+                    <span>末尾加 \n</span>
+                  </label>
+                ) : null}
+
+                <label className="flex cursor-pointer items-center gap-1.5 text-muted-foreground select-none">
+                  <Switch
+                    checked={enterToSend}
+                    onCheckedChange={setEnterToSend}
+                  />
+                  <span>Enter 发送</span>
+                </label>
+
+                <input
+                  ref={fileUploadRef}
+                  type="file"
+                  className="hidden"
+                  onChange={handleFileWrite}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={sending}
+                  onClick={() => fileUploadRef.current?.click()}
+                  className="h-7 gap-1 px-2 text-xs"
+                >
+                  <Upload className="h-3 w-3" />
+                  发送文件
+                </Button>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <Textarea
+                rows={3}
+                value={writeInput}
+                disabled={sending}
+                onChange={(e) => setWriteInput(e.target.value)}
+                onKeyDown={handleWriteKeyDown}
+                placeholder={
+                  mode === 'hex'
+                    ? '例如: 48 65 6c 6c 6f 0a'
+                    : enterToSend
+                      ? '输入内容，按 Enter 发送...'
+                      : '输入内容，按 ⌘/Ctrl + Enter 发送...'
+                }
+                className="min-h-[76px] flex-1 resize-y font-mono text-xs"
+                data-testid="pipe-write-input"
+              />
               <Button
                 type="button"
-                disabled={info.status === 'closed' || sending || !writeInput.trim()}
+                disabled={
+                  sending || writeInput.length === 0 || Boolean(writeValidation.error)
+                }
                 onClick={handleSend}
                 data-testid="pipe-send-button"
-                className="gap-1.5"
+                className="h-9 shrink-0 gap-1.5 px-4"
               >
-                <Send className="h-4 w-4" />
+                {sending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Send className="h-4 w-4" />
+                )}
                 {sending ? '发送中...' : '写入管道'}
               </Button>
             </div>
-          </CardContent>
-        </Card>
-      </div>
+          </div>
+        ) : (
+          <div className="border-t bg-muted/20 px-4 py-2.5 text-xs text-muted-foreground">
+            管道已关闭，仅支持查看或下载归档。
+          </div>
+        )}
+      </Card>
     </div>
   );
 }

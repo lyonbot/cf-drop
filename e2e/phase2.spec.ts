@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -89,7 +89,7 @@ test.describe('Phase 2 Acceptance (Drop Module)', () => {
     // Enable anonUpload so we also verify reservedBytes release on abort & expiration
     await request.put(`${BASE_URL}/api/admin/settings`, {
       headers: { 'X-Password': ADMIN_PASSWORD },
-      data: { anonUpload: { enabled: true, limitBytes: 1024 * 1024, resetUsage: true } },
+      data: { anonUpload: { enabled: true, limitBytes: 1024 * 1024, resetUsage: true, durationMinutes: 0 } },
     });
 
     // 1. Mid-upload abort
@@ -297,7 +297,7 @@ test.describe('Phase 2 Acceptance (Drop Module)', () => {
     await request.put(`${BASE_URL}/api/admin/settings`, {
       headers: { 'X-Password': ADMIN_PASSWORD },
       data: {
-        anonUpload: { enabled: true, limitBytes: 1000, resetUsage: true },
+        anonUpload: { enabled: true, limitBytes: 1000, resetUsage: true, durationMinutes: 0 },
       },
     });
 
@@ -369,6 +369,8 @@ test.describe('Phase 2 Acceptance (Drop Module)', () => {
 
     await page.getByTestId('drops-search-input').fill('findme-alpha');
     await expect(page.getByTestId(`record-row-${textJson.slug}`)).toBeVisible();
+    await expect(page.getByTestId(`record-row-${textJson.slug}`)).toContainText('secret.txt');
+    await expect(page.getByTestId('drop-preview-pane')).toContainText('private secret doc');
 
     // Toggle private
     await page.getByTestId(`toggle-public-${textJson.slug}`).click();
@@ -379,7 +381,7 @@ test.describe('Phase 2 Acceptance (Drop Module)', () => {
       })
       .toBe(403);
 
-    // Clear search, wait for full list refresh including the newly created record, then select all -> tarball -> batch delete
+    // Clear search, wait for full list refresh including the newly created record, then select all -> browser tarball -> batch delete
     await page.getByTestId('drops-search-input').fill('');
     await page.getByRole('button', { name: '刷新' }).click();
     await expect(page.getByTestId(`record-row-${textJson.slug}`)).toBeVisible();
@@ -402,8 +404,17 @@ test.describe('Phase 2 Acceptance (Drop Module)', () => {
     const tarBuf = await tarRes.body();
     expect(tarBuf.subarray(257, 262).toString('utf-8')).toBe('ustar');
 
-    // Batch delete via UI
+    // Batch select -> browser cookie tarball download (must succeed without Missing X-Requested-With) -> batch delete
     await page.getByTestId('select-all-records').click();
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByTestId('batch-tarball-button').click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/\.tar$/);
+    const dlPath = await download.path();
+    expect(dlPath).toBeTruthy();
+    const dlBytes = readFileSync(dlPath!);
+    expect(dlBytes.subarray(257, 262).toString('utf-8')).toBe('ustar');
+
     await page.getByTestId('batch-delete-button').click();
     await page.getByTestId('confirm-batch-delete').click();
 

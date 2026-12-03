@@ -7,7 +7,7 @@ import {
   Pencil,
   RefreshCw,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DrawioLockState } from '@/components/live/types';
 import {
   AlertDialog,
@@ -54,11 +54,18 @@ export function LiveDrawioEditor({
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const iframeReadyRef = useRef(false);
   const debounceRef = useRef<number | null>(null);
+  const fallbackDebounceRef = useRef<number | null>(null);
   const [iframeReady, setIframeReady] = useState(false);
   const [iframeFailed, setIframeFailed] = useState(false);
   const [iframeAttempt, setIframeAttempt] = useState(1);
 
   const effectiveXml = xml.trim() ? xml : DEFAULT_DRAWIO_XML;
+  const effectiveXmlRef = useRef(effectiveXml);
+  effectiveXmlRef.current = effectiveXml;
+  const onLocalXmlChangeRef = useRef(onLocalXmlChange);
+  onLocalXmlChangeRef.current = onLocalXmlChange;
+  const onAdminSaveRef = useRef(onAdminSave);
+  onAdminSaveRef.current = onAdminSave;
 
   const derivedLockState: 'unlocked' | 'self' | 'other' | 'ended' = readOnly
     ? 'ended'
@@ -70,20 +77,27 @@ export function LiveDrawioEditor({
 
   const canEdit = derivedLockState === 'self' && !readOnly;
 
-  function sendWs(payload: Record<string, unknown>) {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(payload));
-    }
-  }
+  const sendWs = useCallback(
+    (payload: Record<string, unknown>) => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(payload));
+      }
+    },
+    [ws]
+  );
 
-  // Heartbeat every 10s while holding lease lock
+  // Heartbeat every 10s while holding edit lease
   useEffect(() => {
     if (derivedLockState !== 'self') return;
     const timer = window.setInterval(() => {
       sendWs({ type: 'drawio:lock:heartbeat' });
     }, 10_000);
     return () => window.clearInterval(timer);
-  }, [derivedLockState, ws]);
+  }, [derivedLockState, sendWs]);
+
+  const embedUrl = `https://embed.diagrams.net/?embed=1&proto=json&spin=1&ui=min&dark=${
+    resolvedTheme === 'dark' ? 1 : 0
+  }${canEdit ? '' : '&chrome=0'}`;
 
   // Timeout guard if external embed.diagrams.net is blocked/offline
   useEffect(() => {
@@ -96,7 +110,7 @@ export function LiveDrawioEditor({
       }
     }, 5000);
     return () => window.clearTimeout(timer);
-  }, [iframeAttempt]);
+  }, [iframeAttempt, embedUrl]);
 
   // postMessage bridge with embed.diagrams.net
   useEffect(() => {
@@ -116,14 +130,14 @@ export function LiveDrawioEditor({
         iframeRef.current?.contentWindow?.postMessage(
           JSON.stringify({
             action: 'load',
-            xml: effectiveXml,
+            xml: effectiveXmlRef.current,
             autosave: 1,
           }),
           '*'
         );
       } else if (msg.event === 'autosave' && typeof msg.xml === 'string') {
         if (!canEdit) return;
-        onLocalXmlChange(msg.xml);
+        onLocalXmlChangeRef.current(msg.xml);
         if (debounceRef.current) window.clearTimeout(debounceRef.current);
         const nextXml = msg.xml;
         debounceRef.current = window.setTimeout(() => {
@@ -131,9 +145,9 @@ export function LiveDrawioEditor({
         }, 350);
       } else if (msg.event === 'save' && typeof msg.xml === 'string') {
         if (!canEdit) return;
-        onLocalXmlChange(msg.xml);
+        onLocalXmlChangeRef.current(msg.xml);
         sendWs({ type: 'drawio:xml:update', xml: msg.xml });
-        if (isAdmin) onAdminSave?.();
+        if (isAdmin) onAdminSaveRef.current?.();
       } else if (msg.event === 'exit') {
         if (canEdit) sendWs({ type: 'drawio:lock:release' });
       }
@@ -141,7 +155,7 @@ export function LiveDrawioEditor({
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [canEdit, effectiveXml, isAdmin, onAdminSave, onLocalXmlChange]);
+  }, [canEdit, isAdmin, sendWs]);
 
   // Sync incoming remote XML into ready iframe when in read-only mode
   useEffect(() => {
@@ -161,7 +175,8 @@ export function LiveDrawioEditor({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = fileName.endsWith('.drawio') || fileName.endsWith('.xml') ? fileName : `${fileName}.drawio`;
+    a.download =
+      fileName.endsWith('.drawio') || fileName.endsWith('.xml') ? fileName : `${fileName}.drawio`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -169,12 +184,11 @@ export function LiveDrawioEditor({
   function handleFallbackXmlEdit(nextXml: string) {
     if (!canEdit) return;
     onLocalXmlChange(nextXml);
-    sendWs({ type: 'drawio:xml:update', xml: nextXml });
+    if (fallbackDebounceRef.current) window.clearTimeout(fallbackDebounceRef.current);
+    fallbackDebounceRef.current = window.setTimeout(() => {
+      sendWs({ type: 'drawio:xml:update', xml: nextXml });
+    }, 350);
   }
-
-  const embedUrl = `https://embed.diagrams.net/?embed=1&proto=json&spin=1&ui=min&dark=${
-    resolvedTheme === 'dark' ? 1 : 0
-  }${canEdit ? '' : '&chrome=0'}`;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -194,23 +208,23 @@ export function LiveDrawioEditor({
           {derivedLockState === 'unlocked' ? (
             <>
               <LockOpen className="h-4 w-4" />
-              <span>无人编辑 — 点击申请编辑</span>
+              <span>只读预览</span>
             </>
           ) : derivedLockState === 'self' ? (
             <>
               <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
               <Pencil className="h-3.5 w-3.5" />
-              <span>你正在编辑 (心跳续租中)</span>
+              <span>编辑中</span>
             </>
           ) : derivedLockState === 'other' ? (
             <>
               <Lock className="h-4 w-4" />
-              <span>只读同步中 — 当前由 {lockState.holderName} 编辑</span>
+              <span>{lockState.holderName} 正在编辑（只读同步）</span>
             </>
           ) : (
             <>
               <Archive className="h-4 w-4" />
-              <span>协作已结束 — 当前为只读归档视图</span>
+              <span>已归档（只读）</span>
             </>
           )}
         </div>
@@ -237,7 +251,7 @@ export function LiveDrawioEditor({
               onClick={() => sendWs({ type: 'drawio:lock:release' })}
               data-testid="drawio-release-lock"
             >
-              释放锁
+              结束编辑
             </Button>
           ) : null}
 
@@ -251,14 +265,14 @@ export function LiveDrawioEditor({
                   className="h-7 px-2.5 text-xs"
                   data-testid="drawio-takeover-lock"
                 >
-                  接管控制权 (Admin)
+                  管理员接管
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
                   <AlertDialogTitle>接管 {lockState.holderName} 的编辑权？</AlertDialogTitle>
                   <AlertDialogDescription>
-                    原编辑者将立即切换为只读模式，其最近同步的 XML 内容将被保留。
+                    原编辑者将切换为只读模式，其最近同步内容将被保留。
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
@@ -295,37 +309,22 @@ export function LiveDrawioEditor({
             data-testid="drawio-fallback-view"
             className="flex h-full flex-col gap-3 p-4 md:p-6 overflow-auto"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs md:text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                <span>
-                  无法加载外部 draw.io 编辑器（embed.diagrams.net 网络不可达或被拦截），已切换为实时同步 XML 视图。
-                </span>
+                <span>外部 draw.io 服务不可达，已切换为 XML 同步视图。</span>
               </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 gap-1 text-xs"
-                  onClick={() => setIframeAttempt((n) => n + 1)}
-                  data-testid="drawio-fallback-retry"
-                >
-                  <RefreshCw className="h-3 w-3" />
-                  重试加载
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 gap-1 text-xs"
-                  onClick={handleDownloadXml}
-                  data-testid="drawio-fallback-download"
-                >
-                  <Download className="h-3 w-3" />
-                  下载 XML
-                </Button>
-              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1 text-xs"
+                onClick={() => setIframeAttempt((n) => n + 1)}
+                data-testid="drawio-fallback-retry"
+              >
+                <RefreshCw className="h-3 w-3" />
+                重试加载
+              </Button>
             </div>
 
             <Textarea
@@ -339,7 +338,7 @@ export function LiveDrawioEditor({
         ) : (
           <>
             <iframe
-              key={`${iframeAttempt}-${resolvedTheme}`}
+              key={`${iframeAttempt}-${resolvedTheme}-${canEdit ? 'edit' : 'view'}`}
               ref={iframeRef}
               src={embedUrl}
               title={fileName}
@@ -350,12 +349,16 @@ export function LiveDrawioEditor({
             {!canEdit ? (
               <div
                 data-testid="drawio-readonly-overlay"
-                className="absolute inset-0 z-10 cursor-not-allowed bg-transparent"
+                className="absolute inset-0 z-10 cursor-default bg-transparent"
               >
                 {derivedLockState === 'unlocked' ? (
-                  <div className="absolute bottom-4 right-4 rounded-full border bg-background/90 px-3 py-1.5 text-xs font-medium shadow-sm backdrop-blur">
-                    只读预览 · 申请编辑后可修改
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => sendWs({ type: 'drawio:lock:acquire' })}
+                    className="absolute bottom-4 right-4 rounded-full border bg-background/90 px-3.5 py-1.5 text-xs font-medium shadow-sm backdrop-blur hover:bg-accent transition-colors"
+                  >
+                    只读预览 · 点击申请编辑
+                  </button>
                 ) : null}
               </div>
             ) : null}

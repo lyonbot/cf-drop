@@ -8,7 +8,8 @@ import { createShortSlug } from '../lib/id';
 import { deleteR2Keys } from '../lib/r2';
 
 export const adminLiveRoutes = new Hono<AppEnv>()
-  .use('/*', adminGuard)
+  .use('/live', adminGuard)
+  .use('/live/*', adminGuard)
   .get('/live', async (c) => {
     const db = createDb(c.env.DB);
     const rows = await db

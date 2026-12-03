@@ -38,6 +38,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('dark', resolvedTheme === 'dark');
+    const metas = document.querySelectorAll('meta[name="theme-color"]');
+    metas.forEach((el) => {
+      el.setAttribute('content', resolvedTheme === 'dark' ? '#171717' : '#ffffff');
+    });
   }, [resolvedTheme]);
 
   const setMode = (next: ThemeMode) => {

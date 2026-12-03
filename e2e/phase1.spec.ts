@@ -198,16 +198,33 @@ test.describe('Phase 1 Acceptance', () => {
   test('responsive AppShell (Sidebar vs Sheet) and ResponsiveModal (Dialog vs Bottom Drawer)', async ({
     page,
   }) => {
-    // Desktop
+    // Anonymous Desktop: clean header login opens Dialog
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(BASE_URL);
-    await expect(page.getByTestId('desktop-sidebar')).toBeVisible();
-    await expect(page.getByTestId('mobile-topbar')).toBeHidden();
+    await expect(page.getByTestId('desktop-sidebar')).toHaveCount(0);
     await page.getByTestId('welcome-login-button').click();
     await expect(page.getByTestId('responsive-modal-dialog')).toBeVisible();
     await page.keyboard.press('Escape');
 
-    // Mobile
+    // Anonymous Mobile: header login opens Bottom Drawer without overflow
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId('mobile-login-button').click();
+    await expect(page.getByTestId('responsive-modal-drawer')).toBeVisible();
+
+    const anonOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
+    expect(anonOverflow).toBe(false);
+
+    // Log in as Admin and verify responsive Sidebar (Desktop) vs Sheet (Mobile)
+    await page.getByTestId('login-password-input').fill(ADMIN_PASSWORD);
+    await page.getByTestId('login-submit-button').click();
+    await expect(page.getByTestId('admin-dashboard')).toBeVisible();
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.getByTestId('desktop-sidebar')).toBeVisible();
+    await expect(page.getByTestId('mobile-topbar')).toBeHidden();
+
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByTestId('desktop-sidebar')).toBeHidden();
     await expect(page.getByTestId('mobile-topbar')).toBeVisible();
@@ -216,14 +233,11 @@ test.describe('Phase 1 Acceptance', () => {
     await expect(page.getByTestId('mobile-sheet-nav')).toBeVisible();
     await page.keyboard.press('Escape');
 
-    await page.getByTestId('mobile-login-button').click();
-    await expect(page.getByTestId('responsive-modal-drawer')).toBeVisible();
-
     // Check no horizontal overflow on mobile
-    const overflow = await page.evaluate(
+    const adminOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth
     );
-    expect(overflow).toBe(false);
+    expect(adminOverflow).toBe(false);
   });
 
   test('welcome page dynamically toggles anon Drop and anon Pipe cards', async ({
@@ -245,8 +259,8 @@ test.describe('Phase 1 Acceptance', () => {
     await request.put(`${BASE_URL}/api/admin/settings`, {
       headers: { 'X-Password': ADMIN_PASSWORD },
       data: {
-        anonUpload: { enabled: true, limitBytes: 50 * 1024 * 1024, resetUsage: true },
-        anonPipe: { enabled: true, limitBytes: 50 * 1024 * 1024, resetUsage: true },
+        anonUpload: { enabled: true, limitBytes: 50 * 1024 * 1024, resetUsage: true, durationMinutes: 0 },
+        anonPipe: { enabled: true, limitBytes: 50 * 1024 * 1024, resetUsage: true, durationMinutes: 0 },
       },
     });
 

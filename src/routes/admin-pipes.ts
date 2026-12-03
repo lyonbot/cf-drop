@@ -6,7 +6,8 @@ import { sanitizePipeName } from '../lib/path';
 import { deleteR2Keys } from '../lib/r2';
 
 export const adminPipesRoutes = new Hono<AppEnv>()
-  .use('/*', adminGuard)
+  .use('/pipes', adminGuard)
+  .use('/pipes/*', adminGuard)
   .get('/pipes', async (c) => {
     const db = createDb(c.env.DB);
     const rows = await db

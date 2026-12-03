@@ -10,7 +10,11 @@ import { cleanupOrphanR2Keys, reconcileR2Storage } from '../lib/r2';
 import { getAnonConfig, updateAnonConfig } from '../lib/settings';
 
 export const adminSettingsRoutes = new Hono<AppEnv>()
-  .use('/*', adminGuard)
+  .use('/ping', adminGuard)
+  .use('/settings', adminGuard)
+  .use('/stats', adminGuard)
+  .use('/migrate-legacy', adminGuard)
+  .use('/reconcile', adminGuard)
   .get('/ping', (c) => {
     return c.json({
       ok: true as const,
