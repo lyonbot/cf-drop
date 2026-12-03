@@ -257,6 +257,9 @@ test.describe('Phase 4 Acceptance (Live Collaboration Module)', () => {
     const adminPage = await loginCookieContext(adminCtx);
     await adminPage.goto(`${BASE_URL}/live/${tlLive.liveId}`);
     await expect(adminPage.getByTestId('tldraw-container')).toBeVisible({ timeout: 20_000 });
+    await expect(adminPage.getByTestId('tldraw-container')).not.toContainText('正在同步白板', {
+      timeout: 20_000,
+    });
     await expect(adminPage.getByTestId('live-ws-status')).toHaveAttribute(
       'data-status',
       'connected'
@@ -265,6 +268,9 @@ test.describe('Phase 4 Acceptance (Live Collaboration Module)', () => {
     const guestPage = await guestCtx.newPage();
     await guestPage.goto(`${BASE_URL}/live/${tlLive.liveId}`);
     await expect(guestPage.getByTestId('tldraw-container')).toBeVisible({ timeout: 20_000 });
+    await expect(guestPage.getByTestId('tldraw-container')).not.toContainText('正在同步白板', {
+      timeout: 20_000,
+    });
     await expect(guestPage.getByTestId('live-ws-status')).toHaveAttribute(
       'data-status',
       'connected'

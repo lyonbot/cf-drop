@@ -10,7 +10,6 @@ import { useTheme } from '@/lib/theme';
 interface LiveTldrawEditorProps {
   liveId: string;
   ticket: string | null;
-  sessionId: string;
   nickname: string;
   readOnly: boolean;
   onDirtyChange: (dirty: boolean) => void;
@@ -20,7 +19,6 @@ interface LiveTldrawEditorProps {
 export function LiveTldrawEditor({
   liveId,
   ticket,
-  sessionId,
   nickname,
   readOnly,
   onDirtyChange,
@@ -32,11 +30,11 @@ export function LiveTldrawEditor({
   const wsUri = useMemo(() => {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const url = new URL(`${proto}//${window.location.host}/live/${encodeURIComponent(liveId)}/tldraw`);
-    url.searchParams.set('sessionId', sessionId);
+    // `sessionId` is reserved by useSync, which appends its own; the server reads that one.
     url.searchParams.set('nickname', initialNicknameRef.current);
     if (ticket) url.searchParams.set('ticket', ticket);
     return url.toString();
-  }, [liveId, ticket, sessionId]);
+  }, [liveId, ticket]);
 
   const assetStore: TLAssetStore = useMemo(
     () => ({

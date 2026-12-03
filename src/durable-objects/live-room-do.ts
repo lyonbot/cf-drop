@@ -54,7 +54,20 @@ type ChatRow = Record<string, SqlStorageValue> & {
   created_at: number;
 };
 
+// TLSocketRoom drops messages whose `socket` isn't the same object it was connected with,
+// so the wrapper must be stable per raw WebSocket.
+const minimalSockets = new WeakMap<WebSocket, WebSocketMinimal>();
+
 function asWebSocketMinimal(ws: WebSocket): WebSocketMinimal {
+  let wrapped = minimalSockets.get(ws);
+  if (!wrapped) {
+    wrapped = createWebSocketMinimal(ws);
+    minimalSockets.set(ws, wrapped);
+  }
+  return wrapped;
+}
+
+function createWebSocketMinimal(ws: WebSocket): WebSocketMinimal {
   return {
     send: (data: string | ArrayBuffer | ArrayBufferView) => {
       if (ws.readyState === WebSocket.OPEN) {

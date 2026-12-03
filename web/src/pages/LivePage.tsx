@@ -1143,7 +1143,6 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                 <LiveTldrawEditor
                   liveId={liveId}
                   ticket={ticket}
-                  sessionId={sessionId}
                   nickname={nickname}
                   readOnly={isEnded}
                   onDirtyChange={setDirty}
