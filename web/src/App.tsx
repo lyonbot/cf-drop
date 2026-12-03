@@ -12,7 +12,9 @@ import {
 } from '@/lib/share-store';
 import { AdminDashboard } from '@/pages/AdminDashboard';
 import { AdminDropsPage } from '@/pages/AdminDropsPage';
+import { AdminPipesPage } from '@/pages/AdminPipesPage';
 import { AdminSettingsPage } from '@/pages/AdminSettingsPage';
+import { PipePage } from '@/pages/PipePage';
 import { PlaceholderModulePage } from '@/pages/PlaceholderModulePage';
 import { WelcomePage } from '@/pages/WelcomePage';
 
@@ -125,11 +127,7 @@ export function App() {
 
           <Route path="/admin/pipes">
             {authenticated ? (
-              <PlaceholderModulePage
-                title="HTTP Pipes"
-                description="创建、监控与关闭实时流式多播管道"
-                phase="Phase 3"
-              />
+              <AdminPipesPage />
             ) : (
               <WelcomePage
                 config={config}
@@ -138,6 +136,10 @@ export function App() {
                 onOpenLogin={() => setLoginOpen(true)}
               />
             )}
+          </Route>
+
+          <Route path="/pipe/:id">
+            {(params) => <PipePage pipeId={params.id} config={config} />}
           </Route>
 
           <Route path="/admin/live">

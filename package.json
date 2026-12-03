@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit && pnpm --filter web typecheck",
     "test": "vitest run",
     "e2e": "NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost playwright test",
-    "db:migrate:local": "wrangler d1 migrations apply cf-drop --local --yes",
+    "db:migrate:local": "wrangler d1 migrations apply cf-drop --local -y",
     "deploy": "pnpm build && wrangler deploy --minify"
   },
   "engines": {

@@ -15,7 +15,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: 'pnpm exec wrangler dev --port 8787 --ip 127.0.0.1',
+    command: 'pnpm db:migrate:local && pnpm exec wrangler dev --port 8787 --ip 127.0.0.1',
     url: 'http://127.0.0.1:8787/api/health',
     reuseExistingServer: true,
     timeout: 60_000,

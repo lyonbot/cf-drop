@@ -1,0 +1,68 @@
+name: Deploy to Cloudflare Workers
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build frontend
+        run: pnpm build
+
+      - name: Prepare wrangler.toml
+        env:
+          D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+          PASSWORD: ${{ secrets.PASSWORD }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const dbId = process.env.D1_DATABASE_ID;
+            if (!dbId) {
+              console.error("Missing GitHub Secret: D1_DATABASE_ID");
+              process.exit(1);
+            }
+            let content = fs.readFileSync("wrangler.toml", "utf8");
+            content = content.replace("__D1_DATABASE_ID__", dbId);
+            if (process.env.PASSWORD) {
+              content = content.replace("\"__PASSWORD__\"", JSON.stringify(process.env.PASSWORD));
+            } else {
+              content = content.replace(/^PASSWORD\s*=\s*"__PASSWORD__"\r?\n?/m, "");
+            }
+            fs.writeFileSync("wrangler.toml", content);
+          '
+
+      - name: Apply D1 migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 migrations apply cf-drop --remote
+
+      - name: Deploy Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          HAS_PASSWORD: ${{ secrets.PASSWORD != '' }}
+        run: |
+          if [ "$HAS_PASSWORD" = "true" ]; then
+            npx wrangler deploy --minify
+          else
+            npx wrangler deploy --minify --keep-vars
+          fi

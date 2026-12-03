@@ -2,12 +2,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, FileText, Lock, Radio, ShieldCheck, Sparkles } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useLocation } from 'wouter';
+import { toast } from 'sonner';
 import type { PublicConfig } from '@shared/schemas';
 import { UploadComposer } from '@/components/drop/UploadComposer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { api } from '@/lib/api';
 import type { PendingSharePayload } from '@/lib/share-store';
 
 interface WelcomePageProps {
@@ -31,14 +33,18 @@ export function WelcomePage({
   const showAnonPipe = config.anonPipe.canCreate;
   const hasAnyAnon = showAnonDrop || showAnonPipe;
 
-  function handleQuickPipe(e: FormEvent) {
+  async function handleQuickPipe(e: FormEvent) {
     e.preventDefault();
-    const cleaned = pipeName
-      .trim()
-      .replace(/[^a-zA-Z0-9._-]+/g, '-')
-      .replace(/^-+|-+$/g, '');
-    const targetId = cleaned || `pipe-${Math.random().toString(36).slice(2, 8)}`;
-    navigate(`/pipe/${encodeURIComponent(targetId)}`);
+    const res = await api.pipes.$post({
+      json: { id: pipeName.trim() || undefined },
+    });
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      toast.error(err.error || '创建管道失败');
+      return;
+    }
+    const data = await res.json();
+    navigate(`/pipe/${encodeURIComponent(data.id)}`);
   }
 
   return (

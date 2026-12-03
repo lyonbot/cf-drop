@@ -102,3 +102,7 @@ export const RecordPatchSchema = z.object({
 export const BatchDeleteSchema = z.object({
   ids: z.array(z.string().min(1)).min(1).max(200),
 });
+
+export const CreatePipeRequestSchema = z.object({
+  id: z.string().max(64).optional(),
+});

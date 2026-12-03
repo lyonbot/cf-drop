@@ -12,7 +12,7 @@ run_worker_first = ["/api/*", "/f/*", "/pipe/*", "/live/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "cf-drop"
-database_id = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+database_id = "__D1_DATABASE_ID__"
 migrations_dir = "migrations"
 
 [[r2_buckets]]
@@ -35,4 +35,4 @@ new_sqlite_classes = ["LiveRoomDO", "PipeDO"]
 crons = ["0 * * * *"]
 
 [vars]
-PASSWORD = ""
+PASSWORD = "__PASSWORD__"
