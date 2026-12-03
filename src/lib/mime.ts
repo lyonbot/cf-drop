@@ -44,6 +44,13 @@ export function isMarkdownPath(filePath: string): boolean {
   return lower.endsWith('.md') || lower.endsWith('.markdown');
 }
 
+export function getDiagramKind(filePath: string): 'tldraw' | 'drawio' | null {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith('.tldr')) return 'tldraw';
+  if (lower.endsWith('.drawio')) return 'drawio';
+  return null;
+}
+
 export function isBrowserUserAgent(ua: string | undefined | null): boolean {
   if (!ua) return false;
   const lower = ua.toLowerCase();

@@ -46,7 +46,11 @@ export type PreviewKind =
   | 'video'
   | 'audio'
   | 'text'
+  | 'tldraw'
+  | 'drawio'
   | 'binary';
+
+const DIAGRAM_PREVIEW_MAX_BYTES = 5 * 1024 * 1024;
 
 const TEXT_EXTENSIONS = new Set([
   'txt',
@@ -128,7 +132,8 @@ export function classifyFilePreview(file: DropFileItem): PreviewKind {
   if (mime.startsWith('video/') || ['mp4', 'webm', 'mov', 'm4v'].includes(ext)) return 'video';
   if (mime.startsWith('audio/') || ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac'].includes(ext)) return 'audio';
 
-  if (ext === 'tldr' || ext === 'drawio') return 'binary';
+  if (ext === 'tldr') return file.sizeBytes <= DIAGRAM_PREVIEW_MAX_BYTES ? 'tldraw' : 'binary';
+  if (ext === 'drawio') return file.sizeBytes <= DIAGRAM_PREVIEW_MAX_BYTES ? 'drawio' : 'binary';
 
   const maxInlineTextBytes = 2 * 1024 * 1024;
   if (

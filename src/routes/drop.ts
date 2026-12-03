@@ -8,7 +8,7 @@ import {
   renderMarkdownViewerHtml,
   type DirectoryEntryItem,
 } from '../lib/markdown-page';
-import { isBrowserUserAgent, isMarkdownPath, isSandboxMime } from '../lib/mime';
+import { getDiagramKind, isBrowserUserAgent, isMarkdownPath, isSandboxMime } from '../lib/mime';
 import { hasRawTraversalAttempt, normalizeRelativePath } from '../lib/path';
 import { parseHttpRange } from '../lib/r2';
 
@@ -112,6 +112,27 @@ async function serveFileItem(
     const headers = new Headers();
     headers.set('Content-Type', 'text/html; charset=utf-8');
     applyDropSecurityHeaders(headers, 'text/html', isPublic);
+    return new Response(html, { status: 200, headers });
+  }
+
+  const diagramKind = getDiagramKind(file.relative_path);
+  if (
+    c.req.method === 'GET' &&
+    diagramKind &&
+    !isRaw &&
+    !isDownload &&
+    !rangeHeader &&
+    isBrowserUserAgent(ua)
+  ) {
+    const shell = await c.env.ASSETS.fetch(new URL('/index.html', c.req.url).toString());
+    const html = (await shell.text()).replace(
+      '</head>',
+      `<meta name="share-kind" content="${diagramKind}">` +
+        `<meta name="share-name" content="${encodeURIComponent(file.relative_path)}"></head>`
+    );
+    const headers = new Headers();
+    headers.set('Content-Type', 'text/html; charset=utf-8');
+    headers.set('X-Content-Type-Options', 'nosniff');
     return new Response(html, { status: 200, headers });
   }
 

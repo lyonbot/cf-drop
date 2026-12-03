@@ -194,6 +194,7 @@ CREATE TABLE system_settings (
   - 单文件 Record：`/f/:id` 与 `/f/:id/:filename` 等价直出文件内容。
   - 多文件 Record：访问 `/f/:id` 或子目录路径时按序匹配 `index.html` -> `readme.md` / `README.md`；均未命中时展示文件目录索引页；请求不存在的具体路径返回 `404`。
   - **Markdown 客户端自动渲染**：目标文件为 `.md`、URL 无 `?raw=1` 且请求为现代浏览器 UA 时，返回轻量化 HTML 外壳并在客户端完成高亮与 GFM 渲染；非浏览器 UA（`curl` / `wget`）或携带 `?raw=1` 直接返回原始文本。
+  - **tldraw / draw.io 预览**：`.tldr` / `.drawio` 在浏览器 UA 且无 `?raw=1` / `?download=1` 时，`src/routes/drop.ts` 返回 SPA 外壳并注入 `share-kind` meta，由 `web/src/pages/SharePreviewPage.tsx` 渲染只读画布（`TldrawPreview` / `DrawioPreview`），页头提供“查看/下载源文件”；管理端预览复用同一组件（`web/src/components/drop/DropPreviewPane.tsx`）。draw.io 依赖 `embed.diagrams.net`。
   - **HTTP Range 与批量下载**：全文件支持 `Range` / `206 Partial Content`；管理员支持按关键词/文件名搜索、切换 `is_public`（设为私有后 `/f/:id/*` 仅管理员可访问）、批量删除与批量流式 Tarball 下载。
 
 #### 5.1.2 大文件 R2 分片上传中转（内存零缓冲透传）

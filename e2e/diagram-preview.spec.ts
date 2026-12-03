@@ -1,0 +1,43 @@
+import { expect, test } from '@playwright/test';
+
+const ADMIN_PASSWORD = 'test-admin-password';
+const BASE_URL = 'http://127.0.0.1:8787';
+
+async function upload(
+  request: import('@playwright/test').APIRequestContext,
+  filename: string,
+  text: string
+) {
+  const res = await request.post(`${BASE_URL}/api/upload/text`, {
+    headers: { 'X-Password': ADMIN_PASSWORD },
+    data: { filename, text, isPublic: true },
+  });
+  expect(res.status()).toBe(200);
+  return (await res.json()) as { slug: string; recordId: string };
+}
+
+test.describe('Diagram share-page preview', () => {
+  test('.tldr share page renders a read-only tldraw canvas, raw stays JSON', async ({
+    page,
+    request,
+  }) => {
+    const { slug } = await upload(request, 'board.tldr', '{}');
+    await page.goto(`${BASE_URL}/f/${slug}`);
+    await expect(page.getByTestId('tldraw-preview')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.tl-canvas')).toBeVisible({ timeout: 20_000 });
+
+    const raw = await request.get(`${BASE_URL}/f/${slug}?raw=1`);
+    expect(raw.headers()['content-type']).toContain('application/json');
+  });
+
+  test('.drawio share page mounts the draw.io preview frame', async ({ page, request }) => {
+    const { slug } = await upload(
+      request,
+      'arch.drawio',
+      '<mxfile><diagram id="d1" name="Page-1"><mxGraphModel/></diagram></mxfile>'
+    );
+    await page.goto(`${BASE_URL}/f/${slug}`);
+    await expect(page.getByTestId('drawio-preview')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('iframe[title="draw.io preview"]')).toBeVisible();
+  });
+});

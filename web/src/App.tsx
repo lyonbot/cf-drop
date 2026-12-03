@@ -37,6 +37,10 @@ const LivePage = lazy(() =>
   import('@/pages/LivePage').then((m) => ({ default: m.LivePage }))
 );
 
+const SharePreviewPage = lazy(() =>
+  import('@/pages/SharePreviewPage').then((m) => ({ default: m.SharePreviewPage }))
+);
+
 function RouteLoadingFallback() {
   return (
     <div className="flex min-h-[240px] items-center justify-center text-sm text-muted-foreground">
@@ -162,6 +166,24 @@ export function App() {
               <LivePage liveId={params.liveId} onOpenLogin={() => setLoginOpen(true)} />
             </Suspense>
           )}
+        </Route>
+
+        {/* Diagram share pages: Worker injects <meta name="share-kind"> (src/routes/drop.ts) */}
+        <Route path="/f/:rest*">
+          {() => {
+            const kind = document.querySelector('meta[name="share-kind"]')?.getAttribute('content');
+            if (kind !== 'tldraw' && kind !== 'drawio') return null;
+            return (
+              <Suspense fallback={<RouteLoadingFallback />}>
+                <SharePreviewPage
+                  kind={kind}
+                  fileName={decodeURIComponent(
+                    document.querySelector('meta[name="share-name"]')?.getAttribute('content') ?? ''
+                  )}
+                />
+              </Suspense>
+            );
+          }}
         </Route>
 
         <Route>

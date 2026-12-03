@@ -42,6 +42,8 @@ import { formatBytes, formatTime } from '@/lib/format';
 const TEXT_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
 
 const MarkdownViewer = lazy(() => import('@/components/drop/MarkdownViewer'));
+const TldrawPreview = lazy(() => import('@/components/drop/TldrawPreview'));
+const DrawioPreview = lazy(() => import('@/components/drop/DrawioPreview'));
 
 interface DropPreviewPaneProps {
   record: DropRecordItem;
@@ -77,6 +79,8 @@ function getPreviewIcon(kind: ReturnType<typeof classifyFilePreview>) {
       return FileText;
     case 'text':
     case 'html':
+    case 'tldraw':
+    case 'drawio':
       return FileCode;
     default:
       return FileArchive;
@@ -135,6 +139,8 @@ export function DropPreviewPane({
     Boolean(file) &&
     (previewKind === 'markdown' ||
       previewKind === 'text' ||
+      previewKind === 'tldraw' ||
+      previewKind === 'drawio' ||
       (previewKind === 'html' && viewMode === 'source'));
 
   const textContentQuery = useQuery({
@@ -451,6 +457,30 @@ export function DropPreviewPane({
                 <MarkdownViewer content={textContentQuery.data ?? ''} />
               </Suspense>
             </div>
+          )
+        ) : previewKind === 'tldraw' || previewKind === 'drawio' ? (
+          textContentQuery.isLoading ? (
+            <div className="flex h-full items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              加载预览...
+            </div>
+          ) : textContentQuery.isError ? (
+            <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
+              <p>加载预览失败</p>
+              <Button variant="outline" size="sm" onClick={() => textContentQuery.refetch()}>
+                重试
+              </Button>
+            </div>
+          ) : (
+            <Suspense
+              fallback={<div className="p-4 text-xs text-muted-foreground">正在渲染...</div>}
+            >
+              {previewKind === 'tldraw' ? (
+                <TldrawPreview content={textContentQuery.data ?? ''} />
+              ) : (
+                <DrawioPreview content={textContentQuery.data ?? ''} />
+              )}
+            </Suspense>
           )
         ) : previewKind === 'text' ||
           ((previewKind === 'markdown' || previewKind === 'html') && viewMode === 'source') ? (
