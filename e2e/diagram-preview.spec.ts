@@ -40,4 +40,29 @@ test.describe('Diagram share-page preview', () => {
     await expect(page.getByTestId('drawio-preview')).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('iframe[title="draw.io preview"]')).toBeVisible();
   });
+
+  test('Markdown share page renders ```mermaid blocks as SVG; bad syntax keeps an error', async ({
+    page,
+    request,
+  }) => {
+    const md = [
+      '# Doc',
+      '',
+      '```mermaid',
+      'flowchart LR',
+      '  A[Start] --> B[End]',
+      '```',
+      '',
+      '```mermaid',
+      'definitely not a diagram',
+      '```',
+    ].join('\n');
+    const { slug } = await upload(request, 'mm.md', md);
+    await page.goto(`${BASE_URL}/f/${slug}`);
+    await expect(page.locator('#md-root .mermaid-diagram svg.pele')).toHaveCount(1, {
+      timeout: 20_000,
+    });
+    await expect(page.locator('#md-root .mermaid-error')).toHaveCount(1);
+    await expect(page.locator('#md-root pre code.language-mermaid')).toHaveCount(0);
+  });
 });

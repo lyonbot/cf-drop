@@ -1,0 +1,5 @@
+# Share pages are CSP-sandboxed (opaque origin): the Markdown page loads mermaid-embed.js cross-origin.
+/mermaid-embed.js
+  Access-Control-Allow-Origin: *
+/assets/*
+  Access-Control-Allow-Origin: *

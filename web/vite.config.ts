@@ -48,5 +48,16 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    rollupOptions: {
+      input: {
+        main: path.resolve(import.meta.dirname, 'index.html'),
+        // Stable filename: referenced by the server-rendered Markdown share page.
+        'mermaid-embed': path.resolve(import.meta.dirname, 'src/mermaid-embed.ts'),
+      },
+      output: {
+        entryFileNames: (chunk) =>
+          chunk.name === 'mermaid-embed' ? 'mermaid-embed.js' : 'assets/[name]-[hash].js',
+      },
+    },
   },
 });

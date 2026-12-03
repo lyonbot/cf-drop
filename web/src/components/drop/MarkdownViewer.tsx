@@ -17,7 +17,8 @@ import yaml from 'highlight.js/lib/languages/yaml';
 import 'highlight.js/styles/github-dark.css';
 import { Marked } from 'marked';
 import { markedHighlight } from 'marked-highlight';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { renderMermaidBlocks } from '@/lib/mermaid';
 import { cn } from '@/lib/utils';
 
 hljs.registerLanguage('bash', bash);
@@ -85,12 +86,18 @@ export function MarkdownViewer({
     return DOMPurify.sanitize(rawHtml);
   }, [content]);
 
+  const containerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (containerRef.current) void renderMermaidBlocks(containerRef.current);
+  }, [sanitizedHtml]);
+
   if (!content.trim()) {
     return <p className={cn('text-sm text-muted-foreground', className)}>暂无内容</p>;
   }
 
   return (
     <div
+      ref={containerRef}
       className={cn(
         'max-w-none text-sm leading-relaxed break-words',
         '[&_h1]:text-xl [&_h1]:font-bold [&_h1]:mb-3 [&_h1]:border-b [&_h1]:pb-2',

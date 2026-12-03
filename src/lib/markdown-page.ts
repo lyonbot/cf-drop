@@ -317,6 +317,7 @@ export function renderMarkdownViewerHtml(opts: {
       document.getElementById('md-root').innerHTML = out.join('\\n');
     })();
   </script>
+  <script type="module" src="/mermaid-embed.js"></script>
 </body>
 </html>`;
 }
