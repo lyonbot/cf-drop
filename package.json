@@ -1,0 +1,37 @@
+{
+  "name": "cf-drop",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter web build && wrangler dev --port 8787",
+    "dev:cf": "wrangler dev --port 8787",
+    "dev:web": "pnpm --filter web dev",
+    "build": "pnpm --filter web build",
+    "typecheck": "tsc --noEmit && pnpm --filter web typecheck",
+    "test": "vitest run",
+    "e2e": "NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost playwright test",
+    "db:migrate:local": "wrangler d1 migrations apply cf-drop --local --yes",
+    "deploy": "pnpm build && wrangler deploy --minify"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@hono/zod-validator": "^0.4.3",
+    "hono": "^4.7.10",
+    "kysely": "^0.29.9",
+    "kysely-d1": "^0.4.0",
+    "mime": "^4.1.2",
+    "nanoid": "^6.0.2",
+    "zod": "^3.24.4"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250501.0",
+    "@playwright/test": "^1.52.0",
+    "@types/node": "^26.6.11",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.3",
+    "wrangler": "^4.16.0"
+  }
+}

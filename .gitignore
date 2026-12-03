@@ -34,3 +34,7 @@ lerna-debug.log*
 
 # legacy backup
 _legacy/
+
+# test artifacts
+test-results/
+playwright-report/

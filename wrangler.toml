@@ -1,0 +1,38 @@
+name = "cf-drop"
+main = "src/index.ts"
+compatibility_date = "2025-05-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "web/dist"
+binding = "ASSETS"
+not_found_handling = "none"
+run_worker_first = ["/api/*", "/f/*", "/pipe/*", "/live/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cf-drop"
+database_id = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "MY_BUCKET"
+bucket_name = "cf-drop"
+
+[[durable_objects.bindings]]
+name = "LIVE_ROOM_DO"
+class_name = "LiveRoomDO"
+
+[[durable_objects.bindings]]
+name = "PIPE_DO"
+class_name = "PipeDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LiveRoomDO", "PipeDO"]
+
+[triggers]
+crons = ["0 * * * *"]
+
+[vars]
+PASSWORD = ""
