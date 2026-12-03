@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Activity,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -13,7 +14,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useState } from 'react';
+import { Link, useLocation } from 'wouter';
 import { toast } from 'sonner';
+import type { EditorType } from '@shared/schemas';
+import { ResponsiveModal } from '@/components/layout/ResponsiveModal';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,6 +34,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
@@ -41,12 +46,59 @@ import { Switch } from '@/components/ui/switch';
 import { api } from '@/lib/api';
 import { formatBytes, formatTime } from '@/lib/format';
 
+function inferEditorType(path: string): EditorType | null {
+  const lower = path.toLowerCase();
+  if (lower.endsWith('.md') || lower.endsWith('.markdown') || lower.endsWith('.txt')) {
+    return 'markdown';
+  }
+  if (lower.endsWith('.tldr')) return 'tldraw';
+  if (lower.endsWith('.drawio') || lower.endsWith('.xml')) return 'drawio';
+  return null;
+}
+
 export function AdminDropsPage() {
   const queryClient = useQueryClient();
+  const [, navigate] = useLocation();
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<'created_at' | 'size'>('created_at');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [liveTarget, setLiveTarget] = useState<{
+    fileItemId: string;
+    relativePath: string;
+    editorType: EditorType;
+  } | null>(null);
+  const [livePassword, setLivePassword] = useState('');
+
+  const startLiveMutation = useMutation({
+    mutationFn: async (input: {
+      fileItemId: string;
+      editorType: EditorType;
+      password?: string;
+    }) => {
+      const res = await api.admin.live.$post({ json: input });
+      const data = await res.json();
+      if (!res.ok) {
+        const errData = data as { error?: string; existingLiveId?: string };
+        if (res.status === 409 && errData.existingLiveId) {
+          return { liveId: errData.existingLiveId, existed: true };
+        }
+        throw new Error(errData.error || '发起 Live 失败');
+      }
+      return { liveId: (data as { liveId: string }).liveId, existed: false };
+    },
+    onSuccess: (data) => {
+      setLiveTarget(null);
+      setLivePassword('');
+      queryClient.invalidateQueries({ queryKey: ['admin', 'records'] });
+      queryClient.invalidateQueries({ queryKey: ['admin', 'live'] });
+      toast.success(data.existed ? '已进入现有协作房间' : '已创建 Live 协作房间');
+      navigate(`/live/${data.liveId}`);
+    },
+    onError: (err) => {
+      toast.error((err as Error).message || '发起 Live 失败');
+    },
+  });
 
   const recordsQuery = useQuery({
     queryKey: ['admin', 'records', search, sortBy],
@@ -338,29 +390,58 @@ export function AdminDropsPage() {
 
                     {expanded && record.files.length > 0 ? (
                       <div className="mt-3 space-y-1.5 border-t pt-3">
-                        {record.files.map((file) => (
-                          <div
-                            key={file.id}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-1.5 text-xs"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="truncate font-mono">{file.relativePath}</span>
-                              <span className="text-muted-foreground">({formatBytes(file.sizeBytes)})</span>
+                        {record.files.map((file) => {
+                          const inferredEditor = inferEditorType(file.relativePath);
+                          return (
+                            <div
+                              key={file.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-1.5 text-xs"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="truncate font-mono">{file.relativePath}</span>
+                                <span className="text-muted-foreground">({formatBytes(file.sizeBytes)})</span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                {file.activeLiveId ? (
+                                  <Button asChild variant="secondary" size="sm" className="h-7 gap-1 px-2 text-xs">
+                                    <Link href={`/live/${file.activeLiveId}`}>
+                                      <Activity className="h-3 w-3 text-emerald-500" />
+                                      进入 Live
+                                    </Link>
+                                  </Button>
+                                ) : inferredEditor ? (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    data-testid={`start-live-${file.id}`}
+                                    onClick={() =>
+                                      setLiveTarget({
+                                        fileItemId: file.id,
+                                        relativePath: file.relativePath,
+                                        editorType: inferredEditor,
+                                      })
+                                    }
+                                    className="h-7 gap-1 px-2 text-xs"
+                                  >
+                                    <Activity className="h-3 w-3" />
+                                    发起 Live
+                                  </Button>
+                                ) : null}
+                                <Button asChild variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs">
+                                  <a
+                                    href={`/f/${record.slug}/${file.relativePath}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                  >
+                                    <Download className="h-3 w-3" />
+                                    打开
+                                  </a>
+                                </Button>
+                              </div>
                             </div>
-                            <div className="flex items-center gap-2">
-                              <Button asChild variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs">
-                                <a
-                                  href={`/f/${record.slug}/${file.relativePath}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                >
-                                  <Download className="h-3 w-3" />
-                                  打开
-                                </a>
-                              </Button>
-                            </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     ) : null}
                   </div>
@@ -370,6 +451,73 @@ export function AdminDropsPage() {
           )}
         </CardContent>
       </Card>
+      <ResponsiveModal
+        open={Boolean(liveTarget)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setLiveTarget(null);
+            setLivePassword('');
+          }
+        }}
+        title="发起 Live 实时协作"
+        description={liveTarget ? `文件：${liveTarget.relativePath}` : undefined}
+      >
+        {liveTarget ? (
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label>协作编辑器类型</Label>
+              <Select
+                value={liveTarget.editorType}
+                onValueChange={(val) =>
+                  setLiveTarget((prev) =>
+                    prev ? { ...prev, editorType: val as EditorType } : null
+                  )
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="markdown">Markdown (Yjs + CM6)</SelectItem>
+                  <SelectItem value="tldraw">tldraw 白板 (@tldraw/sync)</SelectItem>
+                  <SelectItem value="drawio">draw.io 流程图 (单写者锁)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="live-room-password">加入密码（可选，留空则持链接免密加入）</Label>
+              <Input
+                id="live-room-password"
+                type="password"
+                value={livePassword}
+                onChange={(e) => setLivePassword(e.target.value)}
+                placeholder="可选加入密码..."
+              />
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setLiveTarget(null)}>
+                取消
+              </Button>
+              <Button
+                disabled={startLiveMutation.isPending}
+                onClick={() =>
+                  startLiveMutation.mutate({
+                    fileItemId: liveTarget.fileItemId,
+                    editorType: liveTarget.editorType,
+                    password: livePassword.trim() || undefined,
+                  })
+                }
+              >
+                {startLiveMutation.isPending ? '创建中...' : '创建并进入房间'}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </ResponsiveModal>
     </div>
   );
 }
+
+export default AdminDropsPage;

@@ -106,3 +106,14 @@ export const BatchDeleteSchema = z.object({
 export const CreatePipeRequestSchema = z.object({
   id: z.string().max(64).optional(),
 });
+
+export const CreateLiveRequestSchema = z.object({
+  fileItemId: z.string().min(1),
+  editorType: EditorTypeSchema,
+  password: z.string().max(128).optional(),
+});
+
+export const LiveTicketRequestSchema = z.object({
+  password: z.string().optional(),
+  nickname: z.string().max(40).optional(),
+});

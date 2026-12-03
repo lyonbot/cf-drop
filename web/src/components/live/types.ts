@@ -1,0 +1,39 @@
+export type WsStatus = 'connecting' | 'connected' | 'reconnecting' | 'ended' | 'kicked';
+
+export interface LiveMember {
+  sessionId: string;
+  userId: string;
+  nickname: string;
+  isAdmin: boolean;
+}
+
+export interface ChatMessage {
+  id: number;
+  senderId: string;
+  senderName: string;
+  isAdmin: boolean;
+  text: string;
+  createdAt: number;
+}
+
+export interface DrawioLockState {
+  holderSessionId: string | null;
+  holderName: string | null;
+  expiresAt: number | null;
+}
+
+export interface LiveRoomInfo {
+  id: string;
+  editorType: 'markdown' | 'tldraw' | 'drawio';
+  status: 'active' | 'ended';
+  requiresPassword: boolean;
+  isAdmin: boolean;
+  relativePath: string;
+  fileName: string;
+  recordSlug: string;
+  sizeBytes: number;
+  hasChatArchive: boolean;
+  chatSizeBytes: number;
+  createdAt: number;
+  endedAt: number | null;
+}

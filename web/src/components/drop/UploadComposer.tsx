@@ -11,10 +11,11 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { MarkdownViewer } from '@/components/drop/MarkdownViewer';
 import { Badge } from '@/components/ui/badge';
+
+const MarkdownViewer = lazy(() => import('@/components/drop/MarkdownViewer'));
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -488,7 +489,9 @@ export function UploadComposer({
 
             {textPreview ? (
               <div className="min-h-44 rounded-xl border bg-background p-4">
-                <MarkdownViewer content={textBody} />
+                <Suspense fallback={<div className="text-xs text-muted-foreground">加载预览中...</div>}>
+                  <MarkdownViewer content={textBody} />
+                </Suspense>
               </div>
             ) : (
               <Textarea

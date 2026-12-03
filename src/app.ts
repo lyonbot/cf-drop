@@ -3,6 +3,7 @@ import type { AppEnv } from './env';
 import { hasRawTraversalAttempt } from './lib/path';
 import { apiRoutes } from './routes/api';
 import { dropRoutes } from './routes/drop';
+import { livePageRoutes } from './routes/live';
 import { pipeRoutes } from './routes/pipe';
 
 export function createApp() {
@@ -20,6 +21,7 @@ export function createApp() {
   app.route('/', apiRoutes);
   app.route('/f', dropRoutes);
   app.route('/pipe', pipeRoutes);
+  app.route('/live', livePageRoutes);
 
   app.get('*', async (c) => {
     const assetUrl = new URL('/index.html', c.req.url);

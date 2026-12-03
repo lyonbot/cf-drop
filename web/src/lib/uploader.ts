@@ -1,5 +1,4 @@
 import { ADMIN_CSRF_HEADER, ADMIN_CSRF_VALUE } from '@shared/schemas';
-import { zipSync } from 'fflate';
 import { api } from '@/lib/api';
 import type { StagedFileItem } from '@/lib/file-entry';
 
@@ -9,6 +8,7 @@ export async function packFilesAsZip(
   items: StagedFileItem[],
   zipName = `archive-${Date.now()}.zip`
 ): Promise<StagedFileItem> {
+  const { zipSync } = await import('fflate');
   const entries: Record<string, Uint8Array> = {};
   for (const item of items) {
     const buf = new Uint8Array(await item.file.arrayBuffer());

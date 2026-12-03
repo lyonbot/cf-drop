@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { Loader2 } from 'lucide-react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Route, Switch, useLocation } from 'wouter';
 import { toast } from 'sonner';
 import { LoginModal } from '@/components/auth/LoginModal';
@@ -10,13 +11,38 @@ import {
   readPendingShare,
   type PendingSharePayload,
 } from '@/lib/share-store';
-import { AdminDashboard } from '@/pages/AdminDashboard';
-import { AdminDropsPage } from '@/pages/AdminDropsPage';
-import { AdminPipesPage } from '@/pages/AdminPipesPage';
-import { AdminSettingsPage } from '@/pages/AdminSettingsPage';
-import { PipePage } from '@/pages/PipePage';
-import { PlaceholderModulePage } from '@/pages/PlaceholderModulePage';
 import { WelcomePage } from '@/pages/WelcomePage';
+
+const AdminDashboard = lazy(() =>
+  import('@/pages/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
+);
+const AdminDropsPage = lazy(() =>
+  import('@/pages/AdminDropsPage').then((m) => ({ default: m.AdminDropsPage }))
+);
+const AdminPipesPage = lazy(() =>
+  import('@/pages/AdminPipesPage').then((m) => ({ default: m.AdminPipesPage }))
+);
+const AdminLivePage = lazy(() =>
+  import('@/pages/AdminLivePage').then((m) => ({ default: m.AdminLivePage }))
+);
+const AdminSettingsPage = lazy(() =>
+  import('@/pages/AdminSettingsPage').then((m) => ({ default: m.AdminSettingsPage }))
+);
+const PipePage = lazy(() =>
+  import('@/pages/PipePage').then((m) => ({ default: m.PipePage }))
+);
+const LivePage = lazy(() =>
+  import('@/pages/LivePage').then((m) => ({ default: m.LivePage }))
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div className="flex min-h-[240px] items-center justify-center text-sm text-muted-foreground">
+      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+      加载模块中...
+    </div>
+  );
+}
 
 export function App() {
   const queryClient = useQueryClient();
@@ -68,6 +94,7 @@ export function App() {
 
   async function handleLoginSuccess() {
     await queryClient.invalidateQueries({ queryKey: ['public', 'config'] });
+    await queryClient.invalidateQueries({ queryKey: ['live'] });
     if (location === '/') {
       navigate('/admin');
     }
@@ -80,108 +107,126 @@ export function App() {
 
   return (
     <>
-      <AppShell
-        authenticated={authenticated}
-        onOpenLogin={() => setLoginOpen(true)}
-        onLogout={handleLogout}
-      >
-        <Switch>
-          <Route path="/">
-            {authenticated ? (
-              <AdminDashboard pendingShare={pendingShare} onClearShare={handleClearShare} />
-            ) : (
-              <WelcomePage
-                config={config}
-                pendingShare={pendingShare}
-                onClearShare={handleClearShare}
-                onOpenLogin={() => setLoginOpen(true)}
-              />
-            )}
-          </Route>
+      <Switch>
+        {/* Dedicated Full-Viewport Live Workspace outside AppShell */}
+        <Route path="/live/:liveId">
+          {(params) => (
+            <Suspense
+              fallback={
+                <div className="flex h-dvh items-center justify-center bg-background text-sm text-muted-foreground">
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  正在加载协作空间...
+                </div>
+              }
+            >
+              <LivePage liveId={params.liveId} onOpenLogin={() => setLoginOpen(true)} />
+            </Suspense>
+          )}
+        </Route>
 
-          <Route path="/admin">
-            {authenticated ? (
-              <AdminDashboard pendingShare={pendingShare} onClearShare={handleClearShare} />
-            ) : (
-              <WelcomePage
-                config={config}
-                pendingShare={pendingShare}
-                onClearShare={handleClearShare}
-                onOpenLogin={() => setLoginOpen(true)}
-              />
-            )}
-          </Route>
+        <Route>
+          <AppShell
+            authenticated={authenticated}
+            onOpenLogin={() => setLoginOpen(true)}
+            onLogout={handleLogout}
+          >
+            <Suspense fallback={<RouteLoadingFallback />}>
+              <Switch>
+                <Route path="/">
+                  {authenticated ? (
+                    <AdminDashboard pendingShare={pendingShare} onClearShare={handleClearShare} />
+                  ) : (
+                    <WelcomePage
+                      config={config}
+                      pendingShare={pendingShare}
+                      onClearShare={handleClearShare}
+                      onOpenLogin={() => setLoginOpen(true)}
+                    />
+                  )}
+                </Route>
 
-          <Route path="/admin/drops">
-            {authenticated ? (
-              <AdminDropsPage />
-            ) : (
-              <WelcomePage
-                config={config}
-                pendingShare={pendingShare}
-                onClearShare={handleClearShare}
-                onOpenLogin={() => setLoginOpen(true)}
-              />
-            )}
-          </Route>
+                <Route path="/admin">
+                  {authenticated ? (
+                    <AdminDashboard pendingShare={pendingShare} onClearShare={handleClearShare} />
+                  ) : (
+                    <WelcomePage
+                      config={config}
+                      pendingShare={pendingShare}
+                      onClearShare={handleClearShare}
+                      onOpenLogin={() => setLoginOpen(true)}
+                    />
+                  )}
+                </Route>
 
-          <Route path="/admin/pipes">
-            {authenticated ? (
-              <AdminPipesPage />
-            ) : (
-              <WelcomePage
-                config={config}
-                pendingShare={pendingShare}
-                onClearShare={handleClearShare}
-                onOpenLogin={() => setLoginOpen(true)}
-              />
-            )}
-          </Route>
+                <Route path="/admin/drops">
+                  {authenticated ? (
+                    <AdminDropsPage />
+                  ) : (
+                    <WelcomePage
+                      config={config}
+                      pendingShare={pendingShare}
+                      onClearShare={handleClearShare}
+                      onOpenLogin={() => setLoginOpen(true)}
+                    />
+                  )}
+                </Route>
 
-          <Route path="/pipe/:id">
-            {(params) => <PipePage pipeId={params.id} config={config} />}
-          </Route>
+                <Route path="/admin/pipes">
+                  {authenticated ? (
+                    <AdminPipesPage />
+                  ) : (
+                    <WelcomePage
+                      config={config}
+                      pendingShare={pendingShare}
+                      onClearShare={handleClearShare}
+                      onOpenLogin={() => setLoginOpen(true)}
+                    />
+                  )}
+                </Route>
 
-          <Route path="/admin/live">
-            {authenticated ? (
-              <PlaceholderModulePage
-                title="Live 实时协作"
-                description="管理 Markdown / tldraw / draw.io 协同编辑会话"
-                phase="Phase 4"
-              />
-            ) : (
-              <WelcomePage
-                config={config}
-                pendingShare={pendingShare}
-                onClearShare={handleClearShare}
-                onOpenLogin={() => setLoginOpen(true)}
-              />
-            )}
-          </Route>
+                <Route path="/admin/live">
+                  {authenticated ? (
+                    <AdminLivePage />
+                  ) : (
+                    <WelcomePage
+                      config={config}
+                      pendingShare={pendingShare}
+                      onClearShare={handleClearShare}
+                      onOpenLogin={() => setLoginOpen(true)}
+                    />
+                  )}
+                </Route>
 
-          <Route path="/admin/settings">
-            {authenticated ? (
-              <AdminSettingsPage />
-            ) : (
-              <WelcomePage
-                config={config}
-                pendingShare={pendingShare}
-                onClearShare={handleClearShare}
-                onOpenLogin={() => setLoginOpen(true)}
-              />
-            )}
-          </Route>
+                <Route path="/pipe/:id">
+                  {(params) => <PipePage pipeId={params.id} config={config} />}
+                </Route>
 
-          <Route>
-            <WelcomePage
-              config={config}
-              pendingShare={pendingShare}
-              onClearShare={handleClearShare}
-              onOpenLogin={() => setLoginOpen(true)}
-            />
-          </Route>
-        </Switch>
-      </AppShell>
+                <Route path="/admin/settings">
+                  {authenticated ? (
+                    <AdminSettingsPage />
+                  ) : (
+                    <WelcomePage
+                      config={config}
+                      pendingShare={pendingShare}
+                      onClearShare={handleClearShare}
+                      onOpenLogin={() => setLoginOpen(true)}
+                    />
+                  )}
+                </Route>
+
+                <Route>
+                  <WelcomePage
+                    config={config}
+                    pendingShare={pendingShare}
+                    onClearShare={handleClearShare}
+                    onOpenLogin={() => setLoginOpen(true)}
+                  />
+                </Route>
+              </Switch>
+            </Suspense>
+          </AppShell>
+        </Route>
+      </Switch>
 
       <LoginModal
         open={loginOpen}
