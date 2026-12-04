@@ -407,6 +407,89 @@ export class LiveRoomDO extends DurableObject<Env> {
     return { savedAt: now, sizeBytes: bytes.byteLength };
   }
 
+  private async hashSaveKey(key: string): Promise<string> {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  /** Admin edited the file: lock it and drop every guest key so guests can't overwrite it. */
+  private async revokeAnonWrite(): Promise<void> {
+    if (!this.meta) return;
+    const db = createDb(this.env.DB);
+    await db.deleteFrom('anon_write_keys').where('file_item_id', '=', this.meta.fileItemId).execute();
+    await db
+      .updateTable('file_items')
+      .set({ anon_write_locked: 1 })
+      .where('id', '=', this.meta.fileItemId)
+      .execute();
+  }
+
+  /**
+   * Admins save freely (and lock out guests). Guests save with a key the server issues on their
+   * first save and they keep in sessionStorage; no key is issued once the file is locked.
+   */
+  private async handleSaveRequest(
+    ws: WebSocket,
+    att: WsAttachment,
+    saveKey: string
+  ): Promise<void> {
+    if (!this.meta) return;
+    const send = (payload: unknown) => {
+      try {
+        ws.send(JSON.stringify(payload));
+      } catch {}
+    };
+
+    let issuedKey: string | null = null;
+    if (!att.isAdmin) {
+      const db = createDb(this.env.DB);
+      const file = await db
+        .selectFrom('file_items')
+        .select('anon_write_locked')
+        .where('id', '=', this.meta.fileItemId)
+        .executeTakeFirst();
+      if (!file || file.anon_write_locked === 1) {
+        send({ type: 'save:denied', reason: 'locked' });
+        return;
+      }
+      if (saveKey) {
+        const known = await db
+          .selectFrom('anon_write_keys')
+          .select('key_hash')
+          .where('key_hash', '=', await this.hashSaveKey(saveKey))
+          .where('file_item_id', '=', this.meta.fileItemId)
+          .executeTakeFirst();
+        if (!known) {
+          send({ type: 'save:denied', reason: 'invalid-key' });
+          return;
+        }
+      } else {
+        const bytes = crypto.getRandomValues(new Uint8Array(24));
+        issuedKey = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+        await db
+          .insertInto('anon_write_keys')
+          .values({
+            key_hash: await this.hashSaveKey(issuedKey),
+            file_item_id: this.meta.fileItemId,
+            created_at: Date.now(),
+          })
+          .execute();
+      }
+    }
+
+    const saved = await this.withPersistLock(async () => {
+      const result = await this.saveContentToR2();
+      if (att.isAdmin) await this.revokeAnonWrite();
+      return result;
+    });
+    if (issuedKey) send({ type: 'save:key', saveKey: issuedKey });
+    this.broadcastJson('control', {
+      type: 'room:saved',
+      savedAt: saved.savedAt,
+      sizeBytes: saved.sizeBytes,
+    });
+  }
+
   private async endSession(): Promise<{
     savedAt: number;
     sizeBytes: number;
@@ -764,13 +847,8 @@ export class LiveRoomDO extends DurableObject<Env> {
       return;
     }
 
-    if (type === 'admin:save' && att.isAdmin) {
-      const saved = await this.withPersistLock(() => this.saveContentToR2());
-      this.broadcastJson('control', {
-        type: 'room:saved',
-        savedAt: saved.savedAt,
-        sizeBytes: saved.sizeBytes,
-      });
+    if (type === 'room:save') {
+      await this.handleSaveRequest(ws, att, typeof data.saveKey === 'string' ? data.saveKey : '');
       return;
     }
 
@@ -797,7 +875,10 @@ export class LiveRoomDO extends DurableObject<Env> {
     }
 
     if (type === 'admin:end' && att.isAdmin) {
-      await this.withPersistLock(() => this.endSession());
+      await this.withPersistLock(async () => {
+        await this.endSession();
+        await this.revokeAnonWrite();
+      });
     }
   }
 

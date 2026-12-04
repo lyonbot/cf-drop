@@ -82,6 +82,10 @@ function formatEditorLabel(editorType: LiveRoomInfo['editorType']): string {
   return '白板（已停用）';
 }
 
+function guestSaveKeyStorage(liveId: string): string {
+  return `cf-drop:live-save-key:${liveId}`;
+}
+
 async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
@@ -142,6 +146,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
 
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveLocked, setSaveLocked] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
@@ -349,6 +354,20 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
         setDirty(false);
         if (typeof msg.savedAt === 'number') setLastSavedAt(msg.savedAt);
         toast.success('已保存至 R2');
+      } else if (type === 'save:key') {
+        if (typeof msg.saveKey === 'string') {
+          sessionStorage.setItem(guestSaveKeyStorage(liveId), msg.saveKey);
+        }
+      } else if (type === 'save:denied') {
+        setSaving(false);
+        if (msg.reason === 'locked') {
+          setSaveLocked(true);
+          sessionStorage.removeItem(guestSaveKeyStorage(liveId));
+          toast.error('管理员已修改此文件，你无法再保存');
+        } else {
+          sessionStorage.removeItem(guestSaveKeyStorage(liveId));
+          toast.error('保存凭证已失效，请再点一次保存');
+        }
       } else if (type === 'room:ended') {
         reconnectSuppressedRef.current = true;
         setSaving(false);
@@ -402,15 +421,13 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
   }, [roomInfo?.id, roomInfo?.status, ticket, sessionId, liveId, reconnectTick, queryClient]);
 
   const handleSave = useCallback(() => {
-    if (!roomInfo?.isAdmin) {
-      toast.info('仅管理员可保存至 R2');
-      return;
-    }
     const ws = wsRef.current;
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN || saveLocked) return;
     setSaving(true);
-    ws.send(JSON.stringify({ type: 'admin:save' }));
-  }, [roomInfo?.isAdmin]);
+    // Guests present the key the server issued on their first save (kept per browser tab).
+    const saveKey = roomInfo?.isAdmin ? '' : (sessionStorage.getItem(guestSaveKeyStorage(liveId)) ?? '');
+    ws.send(JSON.stringify({ type: 'room:save', saveKey }));
+  }, [roomInfo?.isAdmin, liveId, saveLocked]);
 
   const handleLocalDrawioXmlChange = useCallback((nextXml: string) => {
     setDrawioXml(nextXml);
@@ -425,8 +442,8 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
         handleSave();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [handleSave]);
 
   async function handlePasswordSubmit(e: FormEvent) {
@@ -912,7 +929,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
             ) : null}
           </Button>
 
-          {roomInfo.isAdmin && !isEnded ? (
+          {!isEnded ? (
             <>
               <span
                 data-testid="live-save-status"
@@ -939,11 +956,13 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                 type="button"
                 size="sm"
                 variant={dirty ? 'default' : 'outline'}
-                disabled={wsStatus !== 'connected' || saving}
+                disabled={wsStatus !== 'connected' || saving || saveLocked}
                 onClick={handleSave}
                 data-testid="live-save-button"
                 aria-label="保存至 R2"
-                title="保存至 R2 (⌘/Ctrl+S)"
+                title={
+                  saveLocked ? '管理员已修改此文件，无法再保存' : '保存至 R2 (⌘/Ctrl+S)'
+                }
                 className="relative h-8 gap-1.5 px-2.5 text-xs"
               >
                 {saving ? (
@@ -957,17 +976,19 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                 ) : null}
               </Button>
 
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                onClick={() => setEndDialogOpen(true)}
-                data-testid="live-end-room-button"
-                className="hidden md:inline-flex h-8 gap-1.5 px-2.5 text-xs"
-              >
-                <Power className="h-3.5 w-3.5" />
-                结束房间
-              </Button>
+              {roomInfo.isAdmin ? (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => setEndDialogOpen(true)}
+                  data-testid="live-end-room-button"
+                  className="hidden md:inline-flex h-8 gap-1.5 px-2.5 text-xs"
+                >
+                  <Power className="h-3.5 w-3.5" />
+                  结束房间
+                </Button>
+              ) : null}
             </>
           ) : null}
 

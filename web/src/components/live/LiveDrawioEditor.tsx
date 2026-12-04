@@ -147,7 +147,7 @@ export function LiveDrawioEditor({
         if (!canEdit) return;
         onLocalXmlChangeRef.current(msg.xml);
         sendWs({ type: 'drawio:xml:update', xml: msg.xml });
-        if (isAdmin) onAdminSaveRef.current?.();
+        onAdminSaveRef.current?.();
       } else if (msg.event === 'exit') {
         if (canEdit) sendWs({ type: 'drawio:lock:release' });
       }

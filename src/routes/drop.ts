@@ -1,6 +1,9 @@
 import { Hono, type Context } from 'hono';
 import { createDb } from '../db';
+import type { Selectable } from 'kysely';
 import type { FileItemsTable } from '../db/types';
+
+type FileItemRow = Selectable<FileItemsTable>;
 import type { AppEnv } from '../env';
 import { resolveAuthState, verifyScopedToken } from '../lib/auth';
 import {
@@ -32,7 +35,7 @@ function applyDropSecurityHeaders(
 }
 
 function buildDirectoryEntries(
-  files: FileItemsTable[],
+  files: FileItemRow[],
   dirPrefix: string
 ): DirectoryEntryItem[] {
   const dirs = new Set<string>();
@@ -79,7 +82,7 @@ function buildContentDisposition(
 
 async function serveFileItem(
   c: Context<AppEnv>,
-  file: FileItemsTable,
+  file: FileItemRow,
   isPublic: boolean,
   url: URL
 ): Promise<Response> {

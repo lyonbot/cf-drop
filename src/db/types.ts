@@ -26,8 +26,15 @@ export interface FileItemsTable {
   upload_status: string;
   r2_upload_id: string | null;
   expires_at: number | null;
+  anon_write_locked: Generated<number>;
   created_at: number;
   updated_at: number;
+}
+
+export interface AnonWriteKeysTable {
+  key_hash: string;
+  file_item_id: string;
+  created_at: number;
 }
 
 export interface LiveSessionsTable {
@@ -67,6 +74,7 @@ export interface Database {
   upload_records: UploadRecordsTable;
   file_items: FileItemsTable;
   live_sessions: LiveSessionsTable;
+  anon_write_keys: AnonWriteKeysTable;
   pipes: PipesTable;
   system_settings: SystemSettingsTable;
 }
