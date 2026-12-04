@@ -1063,6 +1063,9 @@ export function AdminDropsPage() {
               }}
               onDownloadTarball={() => downloadTarballForIds([activeRecord.id])}
               onRequestDelete={() => setPendingDeleteIds([activeRecord.id])}
+              onQuickEdit={(f, editorType) =>
+                startLiveMutation.mutate({ fileItemId: f.id, editorType })
+              }
               onStartLive={(f, editorType) =>
                 setLiveTarget({
                   fileItemId: f.id,

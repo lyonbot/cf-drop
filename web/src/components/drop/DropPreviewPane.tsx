@@ -30,6 +30,7 @@ import {
   classifyFilePreview,
   encodeDropFilePath,
   inferEditorType,
+  inferQuickEditType,
   type DropFileItem,
   type DropRecordItem,
 } from '@/components/drop/drop-tree-utils';
@@ -55,6 +56,8 @@ interface DropPreviewPaneProps {
   onDownloadTarball: () => void;
   onRequestDelete: () => void;
   onStartLive: (file: DropFileItem, editorType: EditorType) => void;
+  /** One-click admin edit: opens the file in the full-screen editor without the Live dialog. */
+  onQuickEdit: (file: DropFileItem, editorType: EditorType) => void;
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -97,6 +100,7 @@ export function DropPreviewPane({
   onDownloadTarball,
   onRequestDelete,
   onStartLive,
+  onQuickEdit,
 }: DropPreviewPaneProps) {
   const [viewMode, setViewMode] = useState<'rendered' | 'source'>('rendered');
   const [editingNote, setEditingNote] = useState(false);
@@ -177,6 +181,7 @@ export function DropPreviewPane({
   const downloadUrl = buildUrl('download=1');
   const shareUrl = `${window.location.origin}${basePath}`;
   const inferredEditor = file ? inferEditorType(file.relativePath) : null;
+  const quickEditType = file ? inferQuickEditType(file) : null;
 
   async function handleCopy(key: string, value: string, label: string) {
     const ok = await copyText(value);
@@ -273,6 +278,20 @@ export function DropPreviewPane({
                         预览
                       </>
                     )}
+                  </Button>
+                ) : null}
+
+                {file && quickEditType && !file.activeLiveId ? (
+                  <Button
+                    type="button"
+                    variant="default"
+                    size="sm"
+                    data-testid={`edit-file-${file.id}`}
+                    onClick={() => onQuickEdit(file, quickEditType)}
+                    className="h-7 gap-1 px-2.5 text-xs"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    编辑
                   </Button>
                 ) : null}
 

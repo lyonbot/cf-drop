@@ -117,6 +117,21 @@ export function inferEditorType(path: string): EditorType | null {
   return null;
 }
 
+const EDITABLE_TEXT_MAX_BYTES = 2 * 1024 * 1024;
+
+/**
+ * Editor used by the admin "编辑" action: whiteboard/diagram files open their own editor,
+ * every other small text-like file opens in the code/Markdown editor. Null = not editable.
+ */
+export function inferQuickEditType(file: DropFileItem): EditorType | null {
+  const lower = file.relativePath.toLowerCase();
+  if (lower.endsWith('.excalidraw')) return 'excalidraw';
+  if (lower.endsWith('.drawio')) return 'drawio';
+  if (file.sizeBytes > EDITABLE_TEXT_MAX_BYTES) return null;
+  const kind = classifyFilePreview(file);
+  return kind === 'markdown' || kind === 'text' || kind === 'html' ? 'markdown' : null;
+}
+
 export function classifyFilePreview(file: DropFileItem): PreviewKind {
   const ext = getExtension(file.relativePath);
   const mime = (file.mimeType || '').toLowerCase();
