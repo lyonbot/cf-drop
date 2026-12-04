@@ -25,9 +25,6 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build frontend
-        # tldraw blanks the editor 5s after load on non-localhost https without a license key.
-        env:
-          VITE_TLDRAW_LICENSE_KEY: ${{ secrets.TLDRAW_LICENSE_KEY }}
         run: pnpm build
 
       - name: Prepare wrangler.toml

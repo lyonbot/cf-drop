@@ -8,7 +8,7 @@ export function detectMimeType(filePath: string, fallback = 'application/octet-s
   if (lower.endsWith('.txt') || lower.endsWith('.log') || lower.endsWith('.jsonl')) {
     return 'text/plain; charset=utf-8';
   }
-  if (lower.endsWith('.tldr')) {
+  if (lower.endsWith('.excalidraw')) {
     return 'application/json; charset=utf-8';
   }
   if (lower.endsWith('.drawio')) {
@@ -44,9 +44,9 @@ export function isMarkdownPath(filePath: string): boolean {
   return lower.endsWith('.md') || lower.endsWith('.markdown');
 }
 
-export function getDiagramKind(filePath: string): 'tldraw' | 'drawio' | null {
+export function getDiagramKind(filePath: string): 'excalidraw' | 'drawio' | null {
   const lower = filePath.toLowerCase();
-  if (lower.endsWith('.tldr')) return 'tldraw';
+  if (lower.endsWith('.excalidraw')) return 'excalidraw';
   if (lower.endsWith('.drawio')) return 'drawio';
   return null;
 }

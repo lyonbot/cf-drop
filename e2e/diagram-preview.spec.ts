@@ -17,14 +17,18 @@ async function upload(
 }
 
 test.describe('Diagram share-page preview', () => {
-  test('.tldr share page renders a read-only tldraw canvas, raw stays JSON', async ({
+  test('.excalidraw share page renders a read-only canvas, raw stays JSON', async ({
     page,
     request,
   }) => {
-    const { slug } = await upload(request, 'board.tldr', '{}');
+    const { slug } = await upload(
+      request,
+      'board.excalidraw',
+      '{"type":"excalidraw","version":2,"elements":[],"appState":{},"files":{}}'
+    );
     await page.goto(`${BASE_URL}/f/${slug}`);
-    await expect(page.getByTestId('tldraw-preview')).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator('.tl-canvas')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('excalidraw-preview')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('canvas.interactive')).toBeVisible({ timeout: 20_000 });
 
     const raw = await request.get(`${BASE_URL}/f/${slug}?raw=1`);
     expect(raw.headers()['content-type']).toContain('application/json');

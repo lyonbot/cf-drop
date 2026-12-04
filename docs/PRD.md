@@ -5,7 +5,7 @@
 `cf-drop` 是部署在 Cloudflare 全家桶（Workers + Durable Objects + D1 + R2）上的**个人私有数据中转与协作平台**。本次重构将旧版「简单文件/文本剪贴板」升级为模块化平台，包含三大业务模块：
 
 1. **Drop（文件与文本分享）**：大文件 10MB 分片流式中转、多文件/静态站托管、Markdown 客户端自动渲染、HTTP Range 断点续传、可控匿名投递窗口。
-2. **Live（实时共享编辑）**：基于 Durable Objects 的单文件 1:1 实时协作（Markdown / tldraw / draw.io）与持久化讨论区。
+2. **Live（实时共享编辑）**：基于 Durable Objects 的单文件 1:1 实时协作（Markdown / Excalidraw / draw.io）与持久化讨论区。
 3. **HTTP Pipe（流式多播管道）**：基于 Durable Objects 的实时字节流 Pub/Sub 管道，支持 `PUT` 写入、`GET` 长连接消费、30MB 环形历史缓冲、R2 落盘及浏览器控制台。
 
 ### 核心设计原则
@@ -88,7 +88,7 @@ CREATE TABLE live_sessions (
   id TEXT PRIMARY KEY,                          -- liveId，访问路径 /live/:id
   file_item_id TEXT NOT NULL REFERENCES file_items(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL DEFAULT 'admin',
-  editor_type TEXT NOT NULL,                    -- 'markdown' | 'tldraw' | 'drawio'
+  editor_type TEXT NOT NULL,                    -- 'markdown' | 'excalidraw' | 'drawio'
   password_hash TEXT,                           -- 可选加入密码哈希
   status TEXT NOT NULL DEFAULT 'active',        -- 'active' | 'ended'
   chat_r2_key TEXT,                             -- 结束落盘的讨论区 .jsonl R2 Key
@@ -195,7 +195,7 @@ CREATE TABLE system_settings (
   - 多文件 Record：访问 `/f/:id` 或子目录路径时按序匹配 `index.html` -> `readme.md` / `README.md`；均未命中时展示文件目录索引页；请求不存在的具体路径返回 `404`。
   - **Markdown 客户端自动渲染**：目标文件为 `.md`、URL 无 `?raw=1` 且请求为现代浏览器 UA 时，返回轻量化 HTML 外壳并在客户端完成高亮与 GFM 渲染；非浏览器 UA（`curl` / `wget`）或携带 `?raw=1` 直接返回原始文本。
   - **Mermaid**：Markdown 中的 ```` ```mermaid ```` 代码块由 Pele（`pele/lazy`，按图类型按需加载）渲染为 SVG：SPA 内见 `web/src/lib/mermaid.ts`，服务端分享页通过 `web/src/mermaid-embed.ts`（产物 `/mermaid-embed.js`，CORS 头见 `web/public/_headers`）。
-  - **tldraw / draw.io 预览**：`.tldr` / `.drawio` 在浏览器 UA 且无 `?raw=1` / `?download=1` 时，`src/routes/drop.ts` 返回 SPA 外壳并注入 `share-kind` meta，由 `web/src/pages/SharePreviewPage.tsx` 渲染只读画布（`TldrawPreview` / `DrawioPreview`），页头提供“查看/下载源文件”；管理端预览复用同一组件（`web/src/components/drop/DropPreviewPane.tsx`）。draw.io 依赖 `embed.diagrams.net`。
+  - **Excalidraw / draw.io 预览**：`.excalidraw` / `.drawio` 在浏览器 UA 且无 `?raw=1` / `?download=1` 时，`src/routes/drop.ts` 返回 SPA 外壳并注入 `share-kind` meta，由 `web/src/pages/SharePreviewPage.tsx` 渲染只读画布（`ExcalidrawPreview` / `DrawioPreview`），页头提供“查看/下载源文件”；管理端预览复用同一组件（`web/src/components/drop/DropPreviewPane.tsx`）。draw.io 依赖 `embed.diagrams.net`。
   - **HTTP Range 与批量下载**：全文件支持 `Range` / `206 Partial Content`；管理员支持按关键词/文件名搜索、切换 `is_public`（设为私有后 `/f/:id/*` 仅管理员可访问）、批量删除与批量流式 Tarball 下载。
 
 #### 5.1.2 大文件 R2 分片上传中转（内存零缓冲透传）
@@ -228,7 +228,7 @@ CREATE TABLE system_settings (
 | 文件类型 | 推荐方案与协同协议 | 体验与 DO 架构要点 | 局限与应对边界 |
 |---|---|---|---|
 | **Markdown** | **Yjs + CodeMirror 6** (`y-codemirror.next`) + 分栏实时预览 | 源码 100% 保真，光标/选区实时感知；`LiveRoomDO` 作为 Authority 广播 Yjs Sync/Awareness 二进制帧，增量 Update 定期归并（`Y.mergeUpdates`）存 DO Storage。 | 预览复用 Drop 客户端 Markdown 渲染组件，保持样式一致。 |
-| **tldraw** | **`@tldraw/sync` (`TLSocketRoom`)** | tldraw 官方提供面向 Cloudflare DO + WebSocket 的 `TLSocketRoom` 原生适配器，内置图形冲突解决、光标与资产钩子；启动/保存以 `.tldr` JSON 读写 R2。 | 画布内图片资产须走独立上传接口存 R2，避免撑爆 WS 帧；注意保留开源 watermark 合规使用。 |
+| **Excalidraw** | **Yjs（`Y.Map` 元素表）+ Excalidraw `reconcileElements`** | 与 Markdown 共用 `LiveRoomDO` 的 Yjs 通道与 `yjs_updates` 持久化；元素按 `version`/`versionNonce` 合并，光标走 awareness；启动/保存以 `.excalidraw` JSON 读写 R2。取代 tldraw 的原因见 [ADR 0001](adr/0001-replace-tldraw-with-excalidraw.md)。 | 图片以 data URL 存入 Yjs，单张限 1MB；字体自托管于 `dist/excalidraw-assets/`。 |
 | **draw.io** | **`embed.diagrams.net` iframe + 单写者编辑锁 + 实时广播预览** | draw.io 官方 iframe (`?embed=1&proto=json`) 仅提供全量 XML `load` / `autosave` 事件，**无操作级 CRDT 接口**，强行多人同时全量同步会导致相互覆盖与 Undo 栈/手势中断。 | **一期采用编辑锁（Lease Lock / 申请接管，带心跳超时自动释放）+ 全员实时只读视图同步**，兼顾稳定制图体验；二期如有强并发诉求再评估 `mxCell` 级 Diff。 |
 
 #### 5.2.3 Live 关键边界处理
@@ -294,7 +294,7 @@ CREATE TABLE system_settings (
 
 ### Phase 4：实时共享编辑模块（Live）
 1. **唯一性与准入**：同一 `FileItem` 仅允许创建 1 个 `active` Live；带密码房间校验正确，Guest 随机昵称可修改，管理员可踢人（`4001` 禁止重连）与手动终止（`4000`）。
-2. **三类编辑器协同**：Markdown（Yjs + CM6 光标同步与分栏预览）、tldraw（`@tldraw/sync` 画布同步）、draw.io（编辑锁抢占/释放与只读实时预览广播）均可用且协同稳定。
+2. **三类编辑器协同**：Markdown（Yjs + CM6 光标同步与分栏预览）、Excalidraw（Yjs 画布同步）、draw.io（编辑锁抢占/释放与只读实时预览广播）均可用且协同稳定。
 3. **落盘与讨论区**：协作中不写 R2；手动保存及全部断开空闲 30 分钟 Alarm 后文件最新内容写回 R2 并更新 D1 `size_bytes`；讨论区消息在结束时落盘为 `.jsonl` 计入总容量，支持单独删除及级联清理。
 
 ### Phase 5：数据迁移与打磨

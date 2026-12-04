@@ -24,7 +24,7 @@ export interface DrawioLockState {
 
 export interface LiveRoomInfo {
   id: string;
-  editorType: 'markdown' | 'tldraw' | 'drawio';
+  editorType: 'markdown' | 'excalidraw' | 'drawio';
   status: 'active' | 'ended';
   requiresPassword: boolean;
   isAdmin: boolean;

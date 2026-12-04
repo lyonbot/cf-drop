@@ -51,7 +51,7 @@ export const AdminSettingsResponseSchema = z.object({
 });
 export type AdminSettingsResponse = z.infer<typeof AdminSettingsResponseSchema>;
 
-export const EditorTypeSchema = z.enum(['markdown', 'tldraw', 'drawio']);
+export const EditorTypeSchema = z.enum(['markdown', 'excalidraw', 'drawio']);
 export type EditorType = z.infer<typeof EditorTypeSchema>;
 
 export const UploadInitFileSchema = z.object({

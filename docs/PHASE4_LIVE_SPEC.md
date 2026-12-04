@@ -72,7 +72,7 @@ Height: `h-12` (`48px`) on Mobile, `h-13` (`52px`) on Desktop (`px-2.5 md:px-4`,
 
 ---
 
-## 5. Editor 2: tldraw Canvas (`@tldraw/sync`)
+## 5. Editor 2: ~~tldraw Canvas~~ (superseded by Excalidraw, see [ADR 0001](adr/0001-replace-tldraw-with-excalidraw.md))
 
 - **Full-Bleed Container** (`tldraw-container`): `min-h-0 flex-1 relative w-full h-full overflow-hidden touch-none select-none` + bottom safe-area padding.
 - **Asset Store**: uploads media via `POST /api/live/:liveId/assets` with loading/success/error toast (`tldraw-upload-indicator`).

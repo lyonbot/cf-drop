@@ -13,7 +13,7 @@ pnpm e2e                   # Playwright（需代理绕过，脚本已设置 NO_P
 ```
 
 - 管理密码：`.dev.vars` 中 `PASSWORD=your-password`（E2E 使用 `test-admin-password`）。
-- 白板 license：本地（http / localhost）无需 key；生产构建通过 `VITE_TLDRAW_LICENSE_KEY` 注入（[.github/workflows/deploy.yml](.github/workflows/deploy.yml)）。
+- Excalidraw 字体在构建时复制到 `dist/excalidraw-assets/`（`web/vite.config.ts`），`pnpm dev:web` 下不可用，请用 `pnpm dev`。
 
 ## 代码地图
 
@@ -22,10 +22,10 @@ pnpm e2e                   # Playwright（需代理绕过，脚本已设置 NO_P
 | Worker 入口 / 路由装配 | `src/index.ts`、`src/app.ts` |
 | Drop（上传、`/f/:slug` 分享） | `src/routes/upload.ts`、`src/routes/drop.ts`、`src/lib/markdown-page.ts` |
 | 管理端 API | `src/routes/admin-*.ts` |
-| Live 房间（Yjs / tldraw / draw.io） | `src/durable-objects/live-room-do.ts`、`src/routes/live.ts` |
+| Live 房间（Yjs / Excalidraw / draw.io） | `src/durable-objects/live-room-do.ts`、`src/routes/live.ts` |
 | Pipe | `src/durable-objects/`、`src/routes/pipe.ts`、`src/lib/ring-buffer.ts` |
 | 前端页面 | `web/src/pages/` |
-| 预览组件（Markdown / tldraw / draw.io / Mermaid） | `web/src/components/drop/`、`web/src/lib/mermaid.ts` |
+| 预览组件（Markdown / Excalidraw / draw.io / Mermaid） | `web/src/components/drop/`、`web/src/lib/mermaid.ts` |
 | Live 编辑器 | `web/src/components/live/` |
 | E2E | `e2e/` |
 

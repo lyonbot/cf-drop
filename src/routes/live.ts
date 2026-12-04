@@ -26,20 +26,12 @@ export const livePageRoutes = new Hono<AppEnv>()
     }
 
     return handleLiveWsUpgrade(c, liveId, 'control');
-  })
-  .get('/:liveId/tldraw', async (c) => {
-    const liveId = c.req.param('liveId');
-    const upgrade = c.req.header('upgrade')?.toLowerCase();
-    if (upgrade !== 'websocket') {
-      return c.text('WebSocket upgrade required', 426);
-    }
-    return handleLiveWsUpgrade(c, liveId, 'tldraw');
   });
 
 async function handleLiveWsUpgrade(
   c: import('hono').Context<AppEnv>,
   liveId: string,
-  channel: 'control' | 'tldraw'
+  channel: 'control'
 ): Promise<Response> {
   const db = createDb(c.env.DB);
   const session = await db
@@ -138,7 +130,7 @@ export const liveApiRoutes = new Hono<AppEnv>()
 
     return c.json({
       id: row.id,
-      editorType: row.editor_type as 'markdown' | 'tldraw' | 'drawio',
+      editorType: row.editor_type as 'markdown' | 'excalidraw' | 'drawio',
       status: row.status as 'active' | 'ended',
       requiresPassword: Boolean(row.password_hash) && !isAdmin,
       isAdmin,
@@ -209,136 +201,6 @@ export const liveApiRoutes = new Hono<AppEnv>()
       sessionId,
       nickname,
       isAdmin,
-    });
-  })
-  .post('/:liveId/assets', async (c) => {
-    const liveId = c.req.param('liveId');
-    const db = createDb(c.env.DB);
-    const row = await db
-      .selectFrom('live_sessions')
-      .innerJoin('file_items', 'file_items.id', 'live_sessions.file_item_id')
-      .innerJoin('upload_records', 'upload_records.id', 'file_items.record_id')
-      .select([
-        'live_sessions.id',
-        'live_sessions.status',
-        'live_sessions.password_hash',
-        'file_items.record_id',
-        'upload_records.is_public',
-      ])
-      .where('live_sessions.id', '=', liveId)
-      .executeTakeFirst();
-
-    if (!row || row.status !== 'active') {
-      return c.json({ error: 'Active live session not found' }, 404);
-    }
-    const isAdmin = c.get('isAdmin');
-    if (row.is_public === 0 && !isAdmin) {
-      return c.json({ error: 'Forbidden' }, 403);
-    }
-    if (!isAdmin && row.password_hash) {
-      const ticket = c.req.header('x-live-ticket') || c.req.query('ticket') || '';
-      if (!(await verifyScopedToken(c.env, ticket, `live:${liveId}`))) {
-        return c.json({ error: 'Unauthorized' }, 401);
-      }
-    }
-
-    const rawName = c.req.header('x-asset-name') || c.req.query('name') || 'asset.bin';
-    const assetId = `${createEntityId()}-${rawName.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-    const relPath = normalizeRelativePath(`.tldraw-assets/${assetId}`);
-    const contentType = c.req.header('content-type') || detectMimeType(rawName);
-    const bytes = new Uint8Array(await c.req.arrayBuffer());
-    if (bytes.byteLength === 0 || bytes.byteLength > 20 * 1024 * 1024) {
-      return c.json({ error: 'Asset size must be between 1B and 20MB' }, 400);
-    }
-
-    const fileId = createEntityId();
-    const r2Key = `drops/${row.record_id}/${fileId}/${relPath}`;
-    const now = Date.now();
-
-    await c.env.MY_BUCKET.put(r2Key, bytes, {
-      httpMetadata: { contentType },
-    });
-
-    await db
-      .insertInto('file_items')
-      .values({
-        id: fileId,
-        record_id: row.record_id,
-        user_id: 'admin',
-        kind: 'file',
-        relative_path: relPath,
-        r2_key: r2Key,
-        mime_type: contentType,
-        size_bytes: bytes.byteLength,
-        upload_status: 'completed',
-        r2_upload_id: null,
-        expires_at: null,
-        created_at: now,
-        updated_at: now,
-      })
-      .execute();
-
-    // Sync parent record total_size
-    const allFiles = await db
-      .selectFrom('file_items')
-      .select(['size_bytes'])
-      .where('record_id', '=', row.record_id)
-      .where('upload_status', '=', 'completed')
-      .execute();
-    const totalSize = allFiles.reduce((acc, f) => acc + f.size_bytes, 0);
-    await db
-      .updateTable('upload_records')
-      .set({ total_size: totalSize, updated_at: now })
-      .where('id', '=', row.record_id)
-      .execute();
-
-    return c.json({
-      assetId,
-      src: `/api/live/${encodeURIComponent(liveId)}/assets/${encodeURIComponent(assetId)}`,
-    });
-  })
-  .get('/:liveId/assets/:assetId', async (c) => {
-    const liveId = c.req.param('liveId');
-    const assetId = c.req.param('assetId');
-    const db = createDb(c.env.DB);
-    const session = await db
-      .selectFrom('live_sessions')
-      .innerJoin('file_items', 'file_items.id', 'live_sessions.file_item_id')
-      .innerJoin('upload_records', 'upload_records.id', 'file_items.record_id')
-      .select(['file_items.record_id', 'upload_records.is_public'])
-      .where('live_sessions.id', '=', liveId)
-      .executeTakeFirst();
-
-    if (!session) return c.text('Not found', 404);
-    if (session.is_public === 0 && !c.get('isAdmin')) {
-      return c.text('Forbidden', 403);
-    }
-
-    let relPath: string;
-    try {
-      relPath = normalizeRelativePath(`.tldraw-assets/${assetId}`);
-    } catch {
-      return c.text('Invalid asset path', 400);
-    }
-
-    const assetFile = await db
-      .selectFrom('file_items')
-      .select(['r2_key', 'mime_type'])
-      .where('record_id', '=', session.record_id)
-      .where('relative_path', '=', relPath)
-      .executeTakeFirst();
-
-    if (!assetFile) return c.text('Asset not found', 404);
-    const obj = await c.env.MY_BUCKET.get(assetFile.r2_key);
-    if (!obj) return c.text('Asset missing from storage', 404);
-
-    return new Response(obj.body as unknown as BodyInit, {
-      status: 200,
-      headers: {
-        'Content-Type': assetFile.mime_type || 'application/octet-stream',
-        'Cache-Control': 'public, max-age=31536000, immutable',
-        'X-Content-Type-Options': 'nosniff',
-      },
     });
   })
   .get('/:liveId/chat-archive', async (c) => {

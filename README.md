@@ -10,7 +10,7 @@
 - **多文件可作为静态站托管**：`/f/<id>/` 自动识别 `index.html` / `README.md`，否则展示目录索引。
 - **浏览器直接预览**：
   - Markdown 渲染（GFM、代码高亮、**Mermaid 图表**）
-  - **tldraw 白板（`.tldr`）与 draw.io（`.drawio`）只读预览**
+  - **Excalidraw 白板（`.excalidraw`）与 draw.io（`.drawio`）只读预览**
   - 图片 / 视频 / 音频 / PDF / HTML；页面上都有“查看 / 下载源文件”入口
   - `curl` / `wget` 或 `?raw=1` 始终拿到原始内容
 - **HTTP Range 断点续传**，管理员可批量流式打包下载 `.tar`。
@@ -20,7 +20,7 @@
 
 ### Live · 实时协作
 - **Markdown**：多人实时编辑（Yjs + CodeMirror 6），光标 / 选区同步，分栏实时预览。
-- **tldraw 白板**：基于 `@tldraw/sync` 的多人实时绘制，支持图片上传。
+- **Excalidraw 白板**：多人实时绘制（Yjs 同步），实时显示他人光标；图片单张不超过 1MB。字体随站点自托管。
 - **draw.io**：租约锁（同一时刻一人编辑，其他人只读观看）。
 - **讨论区**：房间内聊天，归档为 `.jsonl`。
 - **控制**：可设加入密码，管理员可踢人、结束会话；手动保存回写到原文件。一个文件同时只有一个进行中的 Live。
@@ -40,7 +40,6 @@
 2. 在 GitHub **Settings → Secrets and variables → Actions** 添加 Secrets：
    - `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`D1_DATABASE_ID`
    - `PASSWORD`（可选）：管理员密码；不填则在 Worker 后台 **Variables and Secrets** 中配置。
-   - `TLDRAW_LICENSE_KEY`（**使用白板必填**）：tldraw 在非 localhost 的 https 站点没有 license key 时，编辑器显示约 5 秒后会整块变空白。个人 / 非商用可在 [tldraw.dev](https://tldraw.dev/pricing) 申请免费 hobby key。
 3. 推送到 `main`，或手动触发 **Deploy to Cloudflare Workers**，即自动完成构建、数据库迁移与部署。
 
 本地开发、测试与代码地图见 [DEVELOPMENT.md](DEVELOPMENT.md)；产品设计见 [docs/PRD.md](docs/PRD.md)。

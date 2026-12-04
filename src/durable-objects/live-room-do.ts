@@ -1,18 +1,16 @@
-import {
-  DurableObjectSqliteSyncWrapper,
-  SQLiteSyncStorage,
-  TLSocketRoom,
-  type RoomSnapshot,
-  type SessionStateSnapshot,
-  type WebSocketMinimal,
-} from '@tldraw/sync-core';
-
-type InitialTlSnapshot = ConstructorParameters<typeof SQLiteSyncStorage>[0]['snapshot'];
 import { DurableObject } from 'cloudflare:workers';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
+import {
+  EXCALIDRAW_ELEMENTS_KEY,
+  EXCALIDRAW_FILES_KEY,
+  parseExcalidrawFile,
+  serializeExcalidrawFile,
+  type ExcalidrawElementLike,
+  type ExcalidrawFileLike,
+} from '../../shared/excalidraw-doc';
 import { createDb } from '../db';
 import type { Env } from '../env';
 
@@ -26,7 +24,7 @@ interface RoomMeta {
   recordId: string;
   r2Key: string;
   mimeType: string;
-  editorType: 'markdown' | 'tldraw' | 'drawio';
+  editorType: 'markdown' | 'excalidraw' | 'drawio';
   status: 'active' | 'ended';
   lockSessionId: string | null;
   lockName: string | null;
@@ -36,13 +34,12 @@ interface RoomMeta {
 }
 
 interface WsAttachment {
-  channel: 'control' | 'tldraw';
+  channel: 'control';
   sessionId: string;
   userId: string;
   nickname: string;
   isAdmin: boolean;
   joinedAt: number;
-  tlSnapshot?: SessionStateSnapshot | null;
 }
 
 type ChatRow = Record<string, SqlStorageValue> & {
@@ -54,35 +51,9 @@ type ChatRow = Record<string, SqlStorageValue> & {
   created_at: number;
 };
 
-// TLSocketRoom drops messages whose `socket` isn't the same object it was connected with,
-// so the wrapper must be stable per raw WebSocket.
-const minimalSockets = new WeakMap<WebSocket, WebSocketMinimal>();
-
-function asWebSocketMinimal(ws: WebSocket): WebSocketMinimal {
-  let wrapped = minimalSockets.get(ws);
-  if (!wrapped) {
-    wrapped = createWebSocketMinimal(ws);
-    minimalSockets.set(ws, wrapped);
-  }
-  return wrapped;
-}
-
-function createWebSocketMinimal(ws: WebSocket): WebSocketMinimal {
-  return {
-    send: (data: string | ArrayBuffer | ArrayBufferView) => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(data);
-      }
-    },
-    close: (code?: number, reason?: string) => {
-      try {
-        ws.close(code, reason);
-      } catch {}
-    },
-    get readyState() {
-      return ws.readyState;
-    },
-  };
+/** Markdown and Excalidraw rooms share one Yjs doc, persisted as `yjs_updates` rows. */
+function isYjsEditor(type: RoomMeta['editorType']): boolean {
+  return type === 'markdown' || type === 'excalidraw';
 }
 
 export class LiveRoomDO extends DurableObject<Env> {
@@ -90,9 +61,6 @@ export class LiveRoomDO extends DurableObject<Env> {
   private meta: RoomMeta | null = null;
   private readonly ydoc = new Y.Doc();
   private yjsUpdateCount = 0;
-  private tlRoom: TLSocketRoom<any, { userId: string; nickname: string; isAdmin: boolean }> | null =
-    null;
-  private tlSqlWrapper: DurableObjectSqliteSyncWrapper | null = null;
   private persistChain: Promise<unknown> = Promise.resolve();
   private initialized = false;
 
@@ -166,32 +134,13 @@ export class LiveRoomDO extends DurableObject<Env> {
         };
         this.initialized = true;
 
-        if (this.meta.editorType === 'markdown') {
+        if (isYjsEditor(this.meta.editorType)) {
           const updates = this.sql
             .exec<{ data: ArrayBuffer }>('SELECT data FROM yjs_updates ORDER BY seq ASC')
             .toArray();
           this.yjsUpdateCount = updates.length;
           for (const u of updates) {
             Y.applyUpdate(this.ydoc, new Uint8Array(u.data), 'storage');
-          }
-        } else if (this.meta.editorType === 'tldraw') {
-          this.initTldrawRoomFromSqlite();
-          for (const ws of this.ctx.getWebSockets('tldraw')) {
-            const att = ws.deserializeAttachment() as WsAttachment | null;
-            if (att?.tlSnapshot && this.tlRoom) {
-              try {
-                this.tlRoom.handleSocketResume({
-                  sessionId: att.sessionId,
-                  socket: asWebSocketMinimal(ws),
-                  snapshot: att.tlSnapshot,
-                  meta: {
-                    userId: att.userId,
-                    nickname: att.nickname,
-                    isAdmin: att.isAdmin,
-                  },
-                });
-              } catch {}
-            }
           }
         }
       }
@@ -260,29 +209,10 @@ export class LiveRoomDO extends DurableObject<Env> {
     this.yjsUpdateCount = 1;
   }
 
-  private initTldrawRoomFromSqlite(initialSnapshot?: InitialTlSnapshot): void {
-    if (this.tlRoom) return;
-    this.tlSqlWrapper = new DurableObjectSqliteSyncWrapper(this.ctx.storage, {
-      tablePrefix: 'tldraw_',
-    });
-    const alreadyInit = SQLiteSyncStorage.hasBeenInitialized(this.tlSqlWrapper);
-    const storage = new SQLiteSyncStorage({
-      sql: this.tlSqlWrapper,
-      snapshot: !alreadyInit ? initialSnapshot : undefined,
-    });
-
-    this.tlRoom = new TLSocketRoom({
-      storage,
-      onSessionSnapshot: (sessionId, snapshot) => {
-        for (const ws of this.ctx.getWebSockets('tldraw')) {
-          const att = ws.deserializeAttachment() as WsAttachment | null;
-          if (att && att.sessionId === sessionId) {
-            ws.serializeAttachment({ ...att, tlSnapshot: snapshot });
-            break;
-          }
-        }
-      },
-    });
+  private persistYjsSnapshot(): void {
+    const stateUpdate = Y.encodeStateAsUpdate(this.ydoc);
+    this.sql.exec('INSERT INTO yjs_updates (data) VALUES (?)', stateUpdate.slice().buffer);
+    this.yjsUpdateCount = 1;
   }
 
   private async ensureInitializedFromInitPayload(payload: {
@@ -319,21 +249,21 @@ export class LiveRoomDO extends DurableObject<Env> {
         this.ydoc.transact(() => {
           ytext.insert(0, rawText);
         }, 'init');
-        const stateUpdate = Y.encodeStateAsUpdate(this.ydoc);
-        this.sql.exec('INSERT INTO yjs_updates (data) VALUES (?)', stateUpdate.slice().buffer);
-        this.yjsUpdateCount = 1;
+        this.persistYjsSnapshot();
       }
-    } else if (payload.editorType === 'tldraw') {
-      let parsedSnapshot: InitialTlSnapshot;
-      if (rawText.trim()) {
-        try {
-          const json = JSON.parse(rawText) as Record<string, unknown>;
-          if (Array.isArray(json.documents) || (json.store && json.schema)) {
-            parsedSnapshot = json as unknown as InitialTlSnapshot;
-          }
-        } catch {}
+    } else if (payload.editorType === 'excalidraw') {
+      const yEls = this.ydoc.getMap<ExcalidrawElementLike>(EXCALIDRAW_ELEMENTS_KEY);
+      const yFiles = this.ydoc.getMap<ExcalidrawFileLike>(EXCALIDRAW_FILES_KEY);
+      if (yEls.size === 0) {
+        const { elements, files } = parseExcalidrawFile(rawText);
+        if (elements.length > 0) {
+          this.ydoc.transact(() => {
+            for (const el of elements) yEls.set(el.id, el);
+            for (const [id, file] of Object.entries(files)) yFiles.set(id, file);
+          }, 'init');
+          this.persistYjsSnapshot();
+        }
       }
-      this.initTldrawRoomFromSqlite(parsedSnapshot);
     }
 
     this.initialized = true;
@@ -397,7 +327,7 @@ export class LiveRoomDO extends DurableObject<Env> {
     };
   }
 
-  private broadcastJson(channel: 'control' | 'tldraw', payload: unknown, exclude?: WebSocket): void {
+  private broadcastJson(channel: 'control', payload: unknown, exclude?: WebSocket): void {
     const text = JSON.stringify(payload);
     for (const ws of this.ctx.getWebSockets(channel)) {
       if (exclude && ws === exclude) continue;
@@ -409,7 +339,7 @@ export class LiveRoomDO extends DurableObject<Env> {
     }
   }
 
-  private broadcastBinary(channel: 'control' | 'tldraw', data: Uint8Array, exclude?: WebSocket): void {
+  private broadcastBinary(channel: 'control', data: Uint8Array, exclude?: WebSocket): void {
     for (const ws of this.ctx.getWebSockets(channel)) {
       if (exclude && ws === exclude) continue;
       if (ws.readyState === WebSocket.OPEN) {
@@ -435,12 +365,11 @@ export class LiveRoomDO extends DurableObject<Env> {
     let contentText = '';
     if (this.meta.editorType === 'markdown') {
       contentText = this.ydoc.getText('content').toString();
-    } else if (this.meta.editorType === 'tldraw') {
-      if (!this.tlRoom) {
-        this.initTldrawRoomFromSqlite();
-      }
-      const snapshot = this.tlRoom!.getCurrentSnapshot();
-      contentText = JSON.stringify(snapshot);
+    } else if (this.meta.editorType === 'excalidraw') {
+      contentText = serializeExcalidrawFile(
+        Array.from(this.ydoc.getMap<ExcalidrawElementLike>(EXCALIDRAW_ELEMENTS_KEY).values()),
+        Object.fromEntries(this.ydoc.getMap<ExcalidrawFileLike>(EXCALIDRAW_FILES_KEY).entries())
+      );
     } else {
       contentText = this.meta.drawioXml;
     }
@@ -626,7 +555,6 @@ export class LiveRoomDO extends DurableObject<Env> {
         return new Response('Live session has ended', { status: 410 });
       }
 
-      const channel = url.searchParams.get('channel') === 'tldraw' ? 'tldraw' : 'control';
       const sessionId = url.searchParams.get('sessionId') || crypto.randomUUID();
       const userId = url.searchParams.get('userId') || `guest-${sessionId.slice(0, 6)}`;
       const nickname = url.searchParams.get('nickname') || 'Guest';
@@ -635,70 +563,53 @@ export class LiveRoomDO extends DurableObject<Env> {
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       const attachment: WsAttachment = {
-        channel,
+        channel: 'control',
         sessionId,
         userId,
         nickname,
         isAdmin,
         joinedAt: Date.now(),
-        tlSnapshot: null,
       };
 
-      this.ctx.acceptWebSocket(server, [channel]);
+      this.ctx.acceptWebSocket(server, ['control']);
       server.serializeAttachment(attachment);
       await this.updateIdleAlarm();
 
-      if (channel === 'control') {
-        const chatHistory = this.sql
-          .exec<ChatRow>('SELECT * FROM chat_messages ORDER BY id ASC LIMIT 200')
-          .toArray()
-          .map((r) => ({
-            id: r.id,
-            senderId: r.sender_id,
-            senderName: r.sender_name,
-            isAdmin: r.is_admin === 1,
-            text: r.text,
-            createdAt: r.created_at,
-          }));
+      const chatHistory = this.sql
+        .exec<ChatRow>('SELECT * FROM chat_messages ORDER BY id ASC LIMIT 200')
+        .toArray()
+        .map((r) => ({
+          id: r.id,
+          senderId: r.sender_id,
+          senderName: r.sender_name,
+          isAdmin: r.is_admin === 1,
+          text: r.text,
+          createdAt: r.created_at,
+        }));
 
-        server.send(
-          JSON.stringify({
-            type: 'room:init',
-            liveId: this.meta.liveId,
-            editorType: this.meta.editorType,
-            status: this.meta.status,
-            selfSessionId: sessionId,
-            members: this.getControlMembers(),
-            lock: this.getLockState(),
-            drawioXml: this.meta.editorType === 'drawio' ? this.meta.drawioXml : undefined,
-            lastSavedAt: this.meta.lastSavedAt,
-            chatHistory,
-          })
-        );
+      server.send(
+        JSON.stringify({
+          type: 'room:init',
+          liveId: this.meta.liveId,
+          editorType: this.meta.editorType,
+          status: this.meta.status,
+          selfSessionId: sessionId,
+          members: this.getControlMembers(),
+          lock: this.getLockState(),
+          drawioXml: this.meta.editorType === 'drawio' ? this.meta.drawioXml : undefined,
+          lastSavedAt: this.meta.lastSavedAt,
+          chatHistory,
+        })
+      );
 
-        if (this.meta.editorType === 'markdown') {
-          const encoder = encoding.createEncoder();
-          encoding.writeVarUint(encoder, 0);
-          syncProtocol.writeSyncStep1(encoder, this.ydoc);
-          server.send(encoding.toUint8Array(encoder));
-        }
-
-        this.broadcastPresence();
-      } else {
-        if (this.meta.editorType !== 'tldraw') {
-          server.close(1008, 'Not a tldraw room');
-          return new Response(null, { status: 101, webSocket: client } as ResponseInit);
-        }
-        if (!this.tlRoom) {
-          this.initTldrawRoomFromSqlite();
-        }
-        this.tlRoom!.handleSocketConnect({
-          sessionId,
-          socket: asWebSocketMinimal(server),
-          isReadonly: false,
-          meta: { userId, nickname, isAdmin },
-        });
+      if (isYjsEditor(this.meta.editorType)) {
+        const encoder = encoding.createEncoder();
+        encoding.writeVarUint(encoder, 0);
+        syncProtocol.writeSyncStep1(encoder, this.ydoc);
+        server.send(encoding.toUint8Array(encoder));
       }
+
+      this.broadcastPresence();
 
       return new Response(null, { status: 101, webSocket: client } as ResponseInit);
     }
@@ -711,12 +622,6 @@ export class LiveRoomDO extends DurableObject<Env> {
     const att = ws.deserializeAttachment() as WsAttachment | null;
     if (!att) return;
 
-    if (att.channel === 'tldraw') {
-      if (!this.tlRoom) this.initTldrawRoomFromSqlite();
-      this.tlRoom!.handleSocketMessage(att.sessionId, message, asWebSocketMinimal(ws));
-      return;
-    }
-
     // Binary Yjs frames on control channel
     if (message instanceof ArrayBuffer) {
       const bytes = new Uint8Array(message);
@@ -724,14 +629,14 @@ export class LiveRoomDO extends DurableObject<Env> {
       const decoder = decoding.createDecoder(bytes);
       const msgType = decoding.readVarUint(decoder);
 
-      if (msgType === 0 && this.meta.editorType === 'markdown') {
+      if (msgType === 0 && isYjsEditor(this.meta.editorType)) {
         const encoder = encoding.createEncoder();
         encoding.writeVarUint(encoder, 0);
         syncProtocol.readSyncMessage(decoder, encoder, this.ydoc, ws);
         if (encoding.length(encoder) > 1) {
           ws.send(encoding.toUint8Array(encoder));
         }
-      } else if (msgType === 1 && this.meta.editorType === 'markdown') {
+      } else if (msgType === 1 && isYjsEditor(this.meta.editorType)) {
         // Relay awareness binary update to all other control clients
         this.broadcastBinary('control', bytes, ws);
       }
@@ -898,9 +803,6 @@ export class LiveRoomDO extends DurableObject<Env> {
 
   async webSocketClose(ws: WebSocket): Promise<void> {
     const att = ws.deserializeAttachment() as WsAttachment | null;
-    if (att?.channel === 'tldraw' && this.tlRoom) {
-      this.tlRoom.handleSocketClose(att.sessionId, asWebSocketMinimal(ws));
-    }
     if (att?.channel === 'control' && this.meta) {
       if (this.meta.lockSessionId === att.sessionId) {
         this.meta.lockSessionId = null;

@@ -46,7 +46,7 @@ export type PreviewKind =
   | 'video'
   | 'audio'
   | 'text'
-  | 'tldraw'
+  | 'excalidraw'
   | 'drawio'
   | 'binary';
 
@@ -112,7 +112,7 @@ export function inferEditorType(path: string): EditorType | null {
   if (lower.endsWith('.md') || lower.endsWith('.markdown') || lower.endsWith('.txt')) {
     return 'markdown';
   }
-  if (lower.endsWith('.tldr')) return 'tldraw';
+  if (lower.endsWith('.excalidraw')) return 'excalidraw';
   if (lower.endsWith('.drawio') || lower.endsWith('.xml')) return 'drawio';
   return null;
 }
@@ -132,7 +132,7 @@ export function classifyFilePreview(file: DropFileItem): PreviewKind {
   if (mime.startsWith('video/') || ['mp4', 'webm', 'mov', 'm4v'].includes(ext)) return 'video';
   if (mime.startsWith('audio/') || ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac'].includes(ext)) return 'audio';
 
-  if (ext === 'tldr') return file.sizeBytes <= DIAGRAM_PREVIEW_MAX_BYTES ? 'tldraw' : 'binary';
+  if (ext === 'excalidraw') return file.sizeBytes <= DIAGRAM_PREVIEW_MAX_BYTES ? 'excalidraw' : 'binary';
   if (ext === 'drawio') return file.sizeBytes <= DIAGRAM_PREVIEW_MAX_BYTES ? 'drawio' : 'binary';
 
   const maxInlineTextBytes = 2 * 1024 * 1024;

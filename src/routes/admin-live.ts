@@ -39,7 +39,7 @@ export const adminLiveRoutes = new Hono<AppEnv>()
       items: rows.map((r) => ({
         id: r.id,
         fileItemId: r.file_item_id,
-        editorType: r.editor_type as 'markdown' | 'tldraw' | 'drawio',
+        editorType: r.editor_type as 'markdown' | 'excalidraw' | 'drawio',
         hasPassword: Boolean(r.password_hash),
         status: r.status as 'active' | 'ended',
         chatR2Key: r.chat_r2_key,

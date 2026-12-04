@@ -63,7 +63,8 @@ import { api } from '@/lib/api';
 import { useTheme } from '@/lib/theme';
 
 const LiveMarkdownEditor = lazy(() => import('@/components/live/LiveMarkdownEditor'));
-const LiveTldrawEditor = lazy(() => import('@/components/live/LiveTldrawEditor'));
+const LiveExcalidrawEditor = lazy(() => import('@/components/live/LiveExcalidrawEditor'));
+const ExcalidrawPreview = lazy(() => import('@/components/drop/ExcalidrawPreview'));
 const LiveDrawioEditor = lazy(() => import('@/components/live/LiveDrawioEditor'));
 const MarkdownViewer = lazy(() => import('@/components/drop/MarkdownViewer'));
 
@@ -77,7 +78,8 @@ interface LivePageProps {
 function formatEditorLabel(editorType: LiveRoomInfo['editorType']): string {
   if (editorType === 'markdown') return 'Markdown';
   if (editorType === 'drawio') return 'draw.io';
-  return 'tldraw';
+  if (editorType === 'excalidraw') return 'Excalidraw';
+  return '白板（已停用）';
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -195,13 +197,19 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
   useEffect(() => {
     if (!roomInfo || roomInfo.status !== 'ended') return;
     setWsStatus('ended');
-    if (roomInfo.editorType === 'markdown' || roomInfo.editorType === 'drawio') {
+    if (
+      roomInfo.editorType === 'markdown' ||
+      roomInfo.editorType === 'excalidraw' ||
+      roomInfo.editorType === 'drawio'
+    ) {
       fetch(`/f/${encodeURIComponent(roomInfo.recordSlug)}/${roomInfo.relativePath}?raw=1`, {
         credentials: 'include',
       })
         .then((r) => (r.ok ? r.text() : ''))
         .then((txt) => {
-          if (roomInfo.editorType === 'markdown') setEndedFallbackText(txt);
+          if (roomInfo.editorType === 'markdown' || roomInfo.editorType === 'excalidraw') {
+            setEndedFallbackText(txt);
+          }
           else setDrawioXml(txt);
         })
         .catch(() => {});
@@ -691,7 +699,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
   const EditorIcon =
     roomInfo.editorType === 'markdown'
       ? FileText
-      : roomInfo.editorType === 'tldraw'
+      : roomInfo.editorType === 'excalidraw'
         ? PenTool
         : Workflow;
 
@@ -1120,11 +1128,18 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
               <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-8 max-w-4xl mx-auto w-full">
                 <MarkdownViewer content={endedFallbackText} />
               </div>
-            ) : isEnded && roomInfo.editorType === 'tldraw' && !activeWs ? (
+            ) : isEnded && roomInfo.editorType === 'excalidraw' && !activeWs ? (
+              <div className="min-h-0 flex-1">
+                <ExcalidrawPreview content={endedFallbackText} />
+              </div>
+            ) : isEnded &&
+              roomInfo.editorType !== 'markdown' &&
+              roomInfo.editorType !== 'drawio' &&
+              roomInfo.editorType !== 'excalidraw' ? (
               <div className="flex flex-1 items-center justify-center p-6 text-center">
                 <Card className="max-w-md w-full">
                   <CardHeader>
-                    <CardTitle>tldraw 画布已归档</CardTitle>
+                    <CardTitle>该白板类型已不再支持</CardTitle>
                     <CardDescription>最新快照已保存，可点击上方按钮下载文件。</CardDescription>
                   </CardHeader>
                 </Card>
@@ -1138,16 +1153,14 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                 onDirtyChange={setDirty}
                 fallbackText={endedFallbackText}
               />
-            ) : roomInfo.editorType === 'tldraw' ? (
-              sessionId ? (
-                <LiveTldrawEditor
-                  liveId={liveId}
-                  ticket={ticket}
-                  nickname={nickname}
-                  readOnly={isEnded}
-                  onDirtyChange={setDirty}
-                />
-              ) : null
+            ) : roomInfo.editorType === 'excalidraw' ? (
+              <LiveExcalidrawEditor
+                ws={activeWs}
+                nickname={nickname}
+                sessionId={sessionId}
+                readOnly={isEnded}
+                onDirtyChange={setDirty}
+              />
             ) : (
               <LiveDrawioEditor
                 ws={activeWs}

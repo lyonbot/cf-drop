@@ -238,16 +238,20 @@ test.describe('Phase 4 Acceptance (Live Collaboration Module)', () => {
     });
   });
 
-  test('tldraw @tldraw/sync connects, saves snapshot to R2, and draw.io lease lock + XML sync works', async ({
+  test('Excalidraw syncs between clients and saves to R2, and draw.io lease lock + XML sync works', async ({
     browser,
     request,
   }) => {
-    // 1. tldraw room test
-    const tlFile = await createTextFile(request, 'board.tldr', '{}');
-    const tlLive = await (
+    // 1. Excalidraw room test
+    const exFile = await createTextFile(
+      request,
+      'board.excalidraw',
+      '{"type":"excalidraw","version":2,"elements":[],"appState":{},"files":{}}'
+    );
+    const exLive = await (
       await request.post(`${BASE_URL}/api/admin/live`, {
         headers: { 'X-Password': ADMIN_PASSWORD },
-        data: { fileItemId: tlFile.fileItemId, editorType: 'tldraw' },
+        data: { fileItemId: exFile.fileItemId, editorType: 'excalidraw' },
       })
     ).json();
 
@@ -255,35 +259,44 @@ test.describe('Phase 4 Acceptance (Live Collaboration Module)', () => {
     const guestCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
 
     const adminPage = await loginCookieContext(adminCtx);
-    await adminPage.goto(`${BASE_URL}/live/${tlLive.liveId}`);
-    await expect(adminPage.getByTestId('tldraw-container')).toBeVisible({ timeout: 20_000 });
-    await expect(adminPage.getByTestId('tldraw-container')).not.toContainText('正在同步白板', {
-      timeout: 20_000,
-    });
+    await adminPage.goto(`${BASE_URL}/live/${exLive.liveId}`);
+    await expect(adminPage.getByTestId('excalidraw-container')).toBeVisible({ timeout: 20_000 });
     await expect(adminPage.getByTestId('live-ws-status')).toHaveAttribute(
       'data-status',
       'connected'
     );
 
     const guestPage = await guestCtx.newPage();
-    await guestPage.goto(`${BASE_URL}/live/${tlLive.liveId}`);
-    await expect(guestPage.getByTestId('tldraw-container')).toBeVisible({ timeout: 20_000 });
-    await expect(guestPage.getByTestId('tldraw-container')).not.toContainText('正在同步白板', {
-      timeout: 20_000,
-    });
+    await guestPage.goto(`${BASE_URL}/live/${exLive.liveId}`);
+    await expect(guestPage.getByTestId('excalidraw-container')).toBeVisible({ timeout: 20_000 });
     await expect(guestPage.getByTestId('live-ws-status')).toHaveAttribute(
       'data-status',
       'connected'
     );
 
-    // Save tldraw snapshot to R2
+    // Admin draws a rectangle; the guest's scene must receive it.
+    const canvas = adminPage.locator('canvas.interactive');
+    await canvas.click({ position: { x: 20, y: 400 } });
+    await adminPage.keyboard.press('r');
+    await adminPage.mouse.move(500, 300);
+    await adminPage.mouse.down();
+    await adminPage.mouse.move(700, 420, { steps: 6 });
+    await adminPage.mouse.up();
+    await expect(guestPage.getByTestId('excalidraw-container')).toHaveAttribute(
+      'data-element-count',
+      '1',
+      { timeout: 20_000 }
+    );
+
+    // Save Excalidraw scene to R2
     await adminPage.getByTestId('live-save-button').click();
     await expect(adminPage.getByTestId('live-save-status')).toContainText('已保存');
 
-    const tldrSaved = await (await request.get(`${BASE_URL}/f/${tlFile.slug}?raw=1`)).json();
-    expect(Array.isArray(tldrSaved.documents)).toBe(true);
+    const saved = await (await request.get(`${BASE_URL}/f/${exFile.slug}?raw=1`)).json();
+    expect(saved.type).toBe('excalidraw');
+    expect(saved.elements).toHaveLength(1);
 
-    await request.post(`${BASE_URL}/api/admin/live/${tlLive.liveId}/end`, {
+    await request.post(`${BASE_URL}/api/admin/live/${exLive.liveId}/end`, {
       headers: { 'X-Password': ADMIN_PASSWORD },
     });
 
@@ -354,7 +367,7 @@ test.describe('Phase 4 Acceptance (Live Collaboration Module)', () => {
 
     await adminCtx.close();
     await guestCtx.close();
-    await request.delete(`${BASE_URL}/api/admin/records/${tlFile.recordId}`, {
+    await request.delete(`${BASE_URL}/api/admin/records/${exFile.recordId}`, {
       headers: { 'X-Password': ADMIN_PASSWORD },
     });
     await request.delete(`${BASE_URL}/api/admin/records/${drawFile.recordId}`, {

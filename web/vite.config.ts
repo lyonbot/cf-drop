@@ -1,3 +1,4 @@
+import { cpSync } from 'node:fs';
 import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
@@ -6,6 +7,19 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
   plugins: [
+    {
+      name: 'copy-excalidraw-fonts',
+      apply: 'build',
+      closeBundle() {
+        const fonts = path.resolve(
+          import.meta.dirname,
+          'node_modules/@excalidraw/excalidraw/dist/prod/fonts'
+        );
+        cpSync(fonts, path.resolve(import.meta.dirname, 'dist/excalidraw-assets/fonts'), {
+          recursive: true,
+        });
+      },
+    },
     react(),
     tailwindcss(),
     VitePWA({
@@ -15,8 +29,13 @@ export default defineConfig({
       registerType: 'autoUpdate',
       manifest: false,
       injectManifest: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-        globIgnores: ['**/Live*', '**/tldraw*', '**/codemirror*'],
+        // App shell only: Excalidraw (and its bundled mermaid/locales/fonts) would add ~8MB of
+        // lazy chunks, which are fetched on demand instead.
+        globPatterns: [
+          '*.{html,ico,png,svg}',
+          'assets/main-*.{js,css}',
+          'assets/preload-helper-*.js',
+        ],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
       },
       devOptions: {

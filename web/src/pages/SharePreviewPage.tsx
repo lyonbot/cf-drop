@@ -3,7 +3,7 @@ import { Download, FileCode, Loader2 } from 'lucide-react';
 import { lazy, Suspense } from 'react';
 import { Button } from '@/components/ui/button';
 
-const TldrawPreview = lazy(() => import('@/components/drop/TldrawPreview'));
+const ExcalidrawPreview = lazy(() => import('@/components/drop/ExcalidrawPreview'));
 const DrawioPreview = lazy(() => import('@/components/drop/DrawioPreview'));
 
 function withParam(search: string, key: string): string {
@@ -13,10 +13,10 @@ function withParam(search: string, key: string): string {
 }
 
 /**
- * Share page for diagram files (.tldr / .drawio). LiveRoom-independent: the Worker serves the
+ * Share page for diagram files (.excalidraw / .drawio). LiveRoom-independent: the Worker serves the
  * SPA shell for browser requests (src/routes/drop.ts), and this page renders the raw file.
  */
-export function SharePreviewPage({ kind, fileName }: { kind: 'tldraw' | 'drawio'; fileName: string }) {
+export function SharePreviewPage({ kind, fileName }: { kind: 'excalidraw' | 'drawio'; fileName: string }) {
   const { pathname, search } = window.location;
   const rawUrl = `${pathname}${withParam(search, 'raw')}`;
   const downloadUrl = `${pathname}${withParam(search, 'download')}`;
@@ -70,8 +70,8 @@ export function SharePreviewPage({ kind, fileName }: { kind: 'tldraw' | 'drawio'
               </div>
             }
           >
-            {kind === 'tldraw' ? (
-              <TldrawPreview content={query.data ?? ''} />
+            {kind === 'excalidraw' ? (
+              <ExcalidrawPreview content={query.data ?? ''} />
             ) : (
               <DrawioPreview content={query.data ?? ''} />
             )}

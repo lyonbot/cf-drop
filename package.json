@@ -19,7 +19,6 @@
   },
   "dependencies": {
     "@hono/zod-validator": "^0.9.1",
-    "@tldraw/sync-core": "^5.7.0",
     "hono": "^4.13.23",
     "kysely": "^0.29.9",
     "kysely-d1": "^0.4.0",

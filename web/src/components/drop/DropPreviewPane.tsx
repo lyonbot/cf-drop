@@ -42,7 +42,7 @@ import { formatBytes, formatTime } from '@/lib/format';
 const TEXT_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
 
 const MarkdownViewer = lazy(() => import('@/components/drop/MarkdownViewer'));
-const TldrawPreview = lazy(() => import('@/components/drop/TldrawPreview'));
+const ExcalidrawPreview = lazy(() => import('@/components/drop/ExcalidrawPreview'));
 const DrawioPreview = lazy(() => import('@/components/drop/DrawioPreview'));
 
 interface DropPreviewPaneProps {
@@ -79,7 +79,7 @@ function getPreviewIcon(kind: ReturnType<typeof classifyFilePreview>) {
       return FileText;
     case 'text':
     case 'html':
-    case 'tldraw':
+    case 'excalidraw':
     case 'drawio':
       return FileCode;
     default:
@@ -139,7 +139,7 @@ export function DropPreviewPane({
     Boolean(file) &&
     (previewKind === 'markdown' ||
       previewKind === 'text' ||
-      previewKind === 'tldraw' ||
+      previewKind === 'excalidraw' ||
       previewKind === 'drawio' ||
       (previewKind === 'html' && viewMode === 'source'));
 
@@ -458,7 +458,7 @@ export function DropPreviewPane({
               </Suspense>
             </div>
           )
-        ) : previewKind === 'tldraw' || previewKind === 'drawio' ? (
+        ) : previewKind === 'excalidraw' || previewKind === 'drawio' ? (
           textContentQuery.isLoading ? (
             <div className="flex h-full items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -475,8 +475,8 @@ export function DropPreviewPane({
             <Suspense
               fallback={<div className="p-4 text-xs text-muted-foreground">正在渲染...</div>}
             >
-              {previewKind === 'tldraw' ? (
-                <TldrawPreview content={textContentQuery.data ?? ''} />
+              {previewKind === 'excalidraw' ? (
+                <ExcalidrawPreview content={textContentQuery.data ?? ''} />
               ) : (
                 <DrawioPreview content={textContentQuery.data ?? ''} />
               )}

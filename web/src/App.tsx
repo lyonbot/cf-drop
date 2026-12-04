@@ -172,7 +172,7 @@ export function App() {
         <Route path="/f/:rest*">
           {() => {
             const kind = document.querySelector('meta[name="share-kind"]')?.getAttribute('content');
-            if (kind !== 'tldraw' && kind !== 'drawio') return null;
+            if (kind !== 'excalidraw' && kind !== 'drawio') return null;
             return (
               <Suspense fallback={<RouteLoadingFallback />}>
                 <SharePreviewPage

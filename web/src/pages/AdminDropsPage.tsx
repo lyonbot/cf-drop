@@ -1363,7 +1363,7 @@ export function AdminDropsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="markdown">Markdown</SelectItem>
-                  <SelectItem value="tldraw">tldraw 白板</SelectItem>
+                  <SelectItem value="excalidraw">Excalidraw 白板</SelectItem>
                   <SelectItem value="drawio">draw.io 流程图</SelectItem>
                 </SelectContent>
               </Select>

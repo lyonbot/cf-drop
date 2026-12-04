@@ -61,14 +61,17 @@ const DEFAULT_TEMPLATES: Record<EditorType, { filename: string; content: string;
     content: '# 协作文档\n\n在这里开始实时编辑...\n',
     label: 'Markdown 文档',
   },
-  tldraw: {
-    filename: 'board.tldr',
+  excalidraw: {
+    filename: 'board.excalidraw',
     content: JSON.stringify({
-      tldrawFileFormatVersion: 1,
-      schema: { schemaVersion: 2, sequences: {} },
-      records: [],
+      type: 'excalidraw',
+      version: 2,
+      source: 'cf-drop',
+      elements: [],
+      appState: {},
+      files: {},
     }),
-    label: 'tldraw 白板',
+    label: 'Excalidraw 白板',
   },
   drawio: {
     filename: 'diagram.drawio',
@@ -81,7 +84,8 @@ const DEFAULT_TEMPLATES: Record<EditorType, { filename: string; content: string;
 function getEditorMeta(editorType: string) {
   if (editorType === 'markdown') return { label: 'Markdown', Icon: FileText };
   if (editorType === 'drawio') return { label: 'draw.io', Icon: Workflow };
-  return { label: 'tldraw', Icon: PenTool };
+  if (editorType === 'excalidraw') return { label: 'Excalidraw', Icon: PenTool };
+  return { label: '白板（已停用）', Icon: PenTool };
 }
 
 export function AdminLivePage() {
@@ -378,7 +382,7 @@ export function AdminLivePage() {
                   [
                     ['all', '全部类型'],
                     ['markdown', 'Markdown'],
-                    ['tldraw', 'tldraw'],
+                    ['excalidraw', 'Excalidraw'],
                     ['drawio', 'draw.io'],
                   ] as const
                 ).map(([key, label]) => (
@@ -627,7 +631,7 @@ export function AdminLivePage() {
 
           <TabsContent value="blank" className="space-y-4 mt-0">
             <div className="grid grid-cols-3 gap-2">
-              {(['markdown', 'tldraw', 'drawio'] as const).map((ed) => {
+              {(['markdown', 'excalidraw', 'drawio'] as const).map((ed) => {
                 const { Icon, label } = getEditorMeta(ed);
                 return (
                   <button
@@ -694,7 +698,7 @@ export function AdminLivePage() {
             <Input
               value={existingSearch}
               onChange={(e) => setExistingSearch(e.target.value)}
-              placeholder="搜索 .md / .tldr / .drawio 文件..."
+              placeholder="搜索 .md / .excalidraw / .drawio 文件..."
               className="h-8 text-xs"
             />
             <div className="max-h-60 space-y-1.5 overflow-y-auto">

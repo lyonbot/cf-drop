@@ -9,7 +9,7 @@
 | Phase 1 | Foundation, Kysely + D1 schema, Auth/XSS isolation, Hono RPC, shadcn/ui Shell, Workbox PWA | Done | `vitest` (5/5), `e2e/phase1.spec.ts` (6/6) |
 | Phase 2 | Drop module (10MB multipart, static sites, MD render, Range, CAS anon quota, admin) | Done | `vitest` (8/8), `e2e/phase2.spec.ts` (6/6) |
 | Phase 3 | HTTP Pipe module (PipeDO 30MB ring buffer, R2 multipart archive, console Text/Hex) | Done | `vitest` (10/10), `e2e/phase3.spec.ts` (3/3) |
-| Phase 4 | Live Collaboration (Markdown Yjs+CM6, tldraw `@tldraw/sync`, draw.io lease lock, chat `.jsonl`) | Done | `vitest` (11/11), `e2e/phase4.spec.ts` (3/3) |
+| Phase 4 | Live Collaboration (Markdown Yjs+CM6, Excalidraw over Yjs, draw.io lease lock, chat `.jsonl`) | Done | `vitest` (11/11), `e2e/phase4.spec.ts` (3/3) |
 | Phase 5 | Legacy DB migration, R2 reconciliation & full regression | Done | `vitest` (11/11), `e2e` (19/19) |
 
 ## Runtime & Dev Conventions
@@ -26,7 +26,6 @@
 - **Cookie `Path=/api` vs WebSocket `/live/:id`**: `/live/:id` WebSocket upgrades authenticate Admin identity via signed short-lived `live-admin:<liveId>` tickets minted by `POST /api/live/:liveId/ticket`.
 - **R2 Multipart Rules**: `PipeDO` flushes fixed `5MB` parts (`BadUpload 10048` requires uniform non-final part sizes) and streams via `FixedLengthStream` + `.slice()`.
 - **Frontend Bundle Hygiene**: All admin pages, `PipePage`, `LivePage`, and all three Live editors are `React.lazy` split; `MarkdownViewer` uses `highlight.js/lib/core` with 14 registered languages; `fflate` loads dynamically only on ZIP pack; entry JS is ~191 KB gzip.
-- **tldraw DO Hibernation**: `LiveRoomDO` uses `@tldraw/sync-core` `DurableObjectSqliteSyncWrapper` + `SQLiteSyncStorage` + `onSessionSnapshot` on WebSocket attachments for seamless hibernation resume.
 - **Zero-Copy Legacy Migration & R2 Reconciliation**: `migrateLegacyUploadRecords` reuses original `upload_record.files[].path` directly as `r2_key` and writes message-only rows to `note.md`; `cleanupOrphanR2Keys` re-verifies against D1 (`file_items`, `live_sessions`, `pipes`) before deleting R2 objects.
-- **tldraw License Gate**: `@tldraw/editor` blanks the editor 5s after mount on non-loopback https without a license key (`LicenseProvider.tsx`); production builds must set `VITE_TLDRAW_LICENSE_KEY` (CI secret `TLDRAW_LICENSE_KEY`). Local http never reproduces it.
-- **TLSocketRoom socket identity**: `asWebSocketMinimal` caches one wrapper per raw WebSocket; a fresh wrapper per call makes `TLSocketRoom` drop messages as "superseded socket".
+- **Excalidraw rooms**: share the Markdown Yjs doc/`yjs_updates` path (`isYjsEditor` in `src/durable-objects/live-room-do.ts`); elements/files maps are defined in `shared/excalidraw-doc.ts`. See [ADR 0001](adr/0001-replace-tldraw-with-excalidraw.md).
+- **Service worker precache**: app shell only (`web/vite.config.ts`); Excalidraw chunks and fonts load on demand.
