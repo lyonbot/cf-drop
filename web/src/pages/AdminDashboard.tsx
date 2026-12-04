@@ -14,6 +14,7 @@ import {
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { toast } from 'sonner';
+import { NewBoardCard } from '@/components/drop/NewBoardCard';
 import { UploadComposer } from '@/components/drop/UploadComposer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -159,6 +160,8 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
           queryClient.invalidateQueries({ queryKey: ['admin', 'records'] });
         }}
       />
+
+      <NewBoardCard />
 
       {recentItems.length > 0 ? (
         <div className="rounded-xl border bg-card">
