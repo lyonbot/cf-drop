@@ -32,7 +32,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type TouchEvent as ReactTouchEvent,
 } from 'react';
-import { Link, useLocation } from 'wouter';
+import { Link, useLocation, useRoute } from 'wouter';
 import { toast } from 'sonner';
 import type { EditorType } from '@shared/schemas';
 import { DropPreviewPane } from '@/components/drop/DropPreviewPane';
@@ -119,7 +119,15 @@ export function AdminDropsPage() {
     recordId: string;
     fileId: string | null;
   } | null>(null);
-  const [mobileShowPreview, setMobileShowPreview] = useState(false);
+  // Preview selection lives in the URL (/admin/drops/:recordId/:fileId?) so the Android back
+  // key returns from the full-screen mobile preview to the list.
+  const [, routeParams] = useRoute<{ recordId: string; fileId?: string }>(
+    '/admin/drops/:recordId/:fileId?'
+  );
+  const routeRecordId = routeParams?.recordId ? decodeURIComponent(routeParams.recordId) : null;
+  const routeFileId = routeParams?.fileId ? decodeURIComponent(routeParams.fileId) : null;
+  const mobileShowPreview = routeRecordId !== null;
+  const pushedPreviewRef = useRef(false);
   const [downloadingTarball, setDownloadingTarball] = useState(false);
   const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(null);
   const [mutatingPublicId, setMutatingPublicId] = useState<string | null>(null);
@@ -205,6 +213,14 @@ export function AdminDropsPage() {
       return filtered.length === prev.length ? prev : filtered;
     });
   }, [items]);
+
+  useEffect(() => {
+    if (!routeRecordId) {
+      pushedPreviewRef.current = false;
+      return;
+    }
+    setActiveSelection({ recordId: routeRecordId, fileId: routeFileId });
+  }, [routeRecordId, routeFileId]);
 
   // Auto-select first item so desktop right pane is immediately populated
   useEffect(() => {
@@ -301,6 +317,10 @@ export function AdminDropsPage() {
     onSuccess: (data, deletedIds) => {
       setSelectedIds((prev) => prev.filter((id) => !deletedIds.includes(id)));
       setPendingDeleteIds(null);
+      if (routeRecordId && deletedIds.includes(routeRecordId)) {
+        pushedPreviewRef.current = false;
+        navigate('/admin/drops', { replace: true });
+      }
       queryClient.invalidateQueries({ queryKey: ['admin', 'records'] });
       queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
       toast.success(`已删除 ${data.deletedCount} 条记录，清理 ${data.deletedR2Keys} 个对象`);
@@ -480,8 +500,26 @@ export function AdminDropsPage() {
   }
 
   function selectFileForPreview(record: DropRecordItem, file: DropFileItem | null) {
-    setActiveSelection({ recordId: record.id, fileId: file?.id ?? null });
-    setMobileShowPreview(true);
+    const path = `/admin/drops/${encodeURIComponent(record.id)}${
+      file ? `/${encodeURIComponent(file.id)}` : ''
+    }`;
+    // From the list: push (one back-step to return). Already previewing (desktop pane
+    // switching): replace, so history doesn't fill up with every click.
+    if (routeRecordId) {
+      navigate(path, { replace: true });
+    } else {
+      pushedPreviewRef.current = true;
+      navigate(path);
+    }
+  }
+
+  function closePreview() {
+    if (pushedPreviewRef.current) {
+      pushedPreviewRef.current = false;
+      window.history.back();
+    } else {
+      navigate('/admin/drops', { replace: true });
+    }
   }
 
   const activeRecord = useMemo(
@@ -1015,7 +1053,7 @@ export function AdminDropsPage() {
             <DropPreviewPane
               record={activeRecord}
               file={activeFile}
-              onBackMobile={() => setMobileShowPreview(false)}
+              onBackMobile={closePreview}
               togglingPublic={mutatingPublicId === activeRecord.id}
               onTogglePublic={(isPublic) =>
                 patchMutation.mutate({ id: activeRecord.id, isPublic })

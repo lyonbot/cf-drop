@@ -229,7 +229,7 @@ export function App() {
                     )}
                   </Route>
 
-                  <Route path="/admin/drops">
+                  <Route path="/admin/drops/*?">
                     {authenticated ? (
                       <AdminDropsPage />
                     ) : (
