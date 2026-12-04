@@ -425,6 +425,105 @@ export class LiveRoomDO extends DurableObject<Env> {
   }
 
   /**
+   * Guest write access: 'locked' once an admin edited the file; with a key it must be one we
+   * issued for this file ('invalid' otherwise); without a key, a first save is allowed ('ok').
+   */
+  private async checkGuestWrite(saveKey: string): Promise<'ok' | 'locked' | 'invalid'> {
+    if (!this.meta) return 'invalid';
+    const db = createDb(this.env.DB);
+    const file = await db
+      .selectFrom('file_items')
+      .select('anon_write_locked')
+      .where('id', '=', this.meta.fileItemId)
+      .executeTakeFirst();
+    if (!file || file.anon_write_locked === 1) return 'locked';
+    if (!saveKey) return 'ok';
+    const known = await db
+      .selectFrom('anon_write_keys')
+      .select('key_hash')
+      .where('key_hash', '=', await this.hashSaveKey(saveKey))
+      .where('file_item_id', '=', this.meta.fileItemId)
+      .executeTakeFirst();
+    return known ? 'ok' : 'invalid';
+  }
+
+  /**
+   * Rename keeps the directory and extension (the editor type depends on it). Admins always may;
+   * guests only for files created by an anonymous uploader and with a still-valid write key.
+   */
+  private async handleRenameRequest(
+    ws: WebSocket,
+    att: WsAttachment,
+    rawName: string,
+    saveKey: string
+  ): Promise<void> {
+    if (!this.meta) return;
+    const fail = (reason: string) => {
+      try {
+        ws.send(JSON.stringify({ type: 'rename:error', reason }));
+      } catch {}
+    };
+
+    const name = rawName.trim();
+    if (!name || name.length > 120 || /[\\/\x00-\x1f\x7f]/.test(name) || name === '.' || name === '..') {
+      fail('invalid-name');
+      return;
+    }
+
+    const db = createDb(this.env.DB);
+    if (!att.isAdmin) {
+      const record = await db
+        .selectFrom('upload_records')
+        .select('is_anon')
+        .where('id', '=', this.meta.recordId)
+        .executeTakeFirst();
+      if (!record || record.is_anon !== 1 || !saveKey) {
+        fail('forbidden');
+        return;
+      }
+      if ((await this.checkGuestWrite(saveKey)) !== 'ok') {
+        fail('forbidden');
+        return;
+      }
+    }
+
+    const file = await db
+      .selectFrom('file_items')
+      .select('relative_path')
+      .where('id', '=', this.meta.fileItemId)
+      .executeTakeFirst();
+    if (!file) return;
+    const slash = file.relative_path.lastIndexOf('/');
+    const dir = slash >= 0 ? file.relative_path.slice(0, slash + 1) : '';
+    const oldName = file.relative_path.slice(slash + 1);
+    const extOf = (n: string) => (n.includes('.') ? n.slice(n.lastIndexOf('.')).toLowerCase() : '');
+    if (extOf(name) !== extOf(oldName)) {
+      fail('extension');
+      return;
+    }
+    if (name === oldName) return;
+
+    const newPath = dir + name;
+    const clash = await db
+      .selectFrom('file_items')
+      .select('id')
+      .where('record_id', '=', this.meta.recordId)
+      .where('relative_path', '=', newPath)
+      .executeTakeFirst();
+    if (clash) {
+      fail('exists');
+      return;
+    }
+
+    await db
+      .updateTable('file_items')
+      .set({ relative_path: newPath, updated_at: Date.now() })
+      .where('id', '=', this.meta.fileItemId)
+      .execute();
+    this.broadcastJson('control', { type: 'room:renamed', fileName: name, relativePath: newPath });
+  }
+
+  /**
    * Admins save freely (and lock out guests). Guests save with a key the server issues on their
    * first save and they keep in sessionStorage; no key is issued once the file is locked.
    */
@@ -442,31 +541,19 @@ export class LiveRoomDO extends DurableObject<Env> {
 
     let issuedKey: string | null = null;
     if (!att.isAdmin) {
-      const db = createDb(this.env.DB);
-      const file = await db
-        .selectFrom('file_items')
-        .select('anon_write_locked')
-        .where('id', '=', this.meta.fileItemId)
-        .executeTakeFirst();
-      if (!file || file.anon_write_locked === 1) {
+      const access = await this.checkGuestWrite(saveKey);
+      if (access === 'locked') {
         send({ type: 'save:denied', reason: 'locked' });
         return;
       }
-      if (saveKey) {
-        const known = await db
-          .selectFrom('anon_write_keys')
-          .select('key_hash')
-          .where('key_hash', '=', await this.hashSaveKey(saveKey))
-          .where('file_item_id', '=', this.meta.fileItemId)
-          .executeTakeFirst();
-        if (!known) {
-          send({ type: 'save:denied', reason: 'invalid-key' });
-          return;
-        }
-      } else {
+      if (access === 'invalid') {
+        send({ type: 'save:denied', reason: 'invalid-key' });
+        return;
+      }
+      if (!saveKey) {
         const bytes = crypto.getRandomValues(new Uint8Array(24));
         issuedKey = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-        await db
+        await createDb(this.env.DB)
           .insertInto('anon_write_keys')
           .values({
             key_hash: await this.hashSaveKey(issuedKey),
@@ -844,6 +931,16 @@ export class LiveRoomDO extends DurableObject<Env> {
       this.meta.lockExpiresAt = Date.now() + DRAWIO_LOCK_TTL_MS;
       this.persistMeta();
       this.broadcastJson('control', { type: 'drawio:xml:sync', xml }, ws);
+      return;
+    }
+
+    if (type === 'room:rename') {
+      await this.handleRenameRequest(
+        ws,
+        att,
+        typeof data.name === 'string' ? data.name : '',
+        typeof data.saveKey === 'string' ? data.saveKey : ''
+      );
       return;
     }
 

@@ -115,6 +115,7 @@ export const liveApiRoutes = new Hono<AppEnv>()
         'file_items.size_bytes',
         'upload_records.slug',
         'upload_records.is_public',
+        'upload_records.is_anon',
       ])
       .where('live_sessions.id', '=', liveId)
       .executeTakeFirst();
@@ -137,6 +138,7 @@ export const liveApiRoutes = new Hono<AppEnv>()
       relativePath: row.relative_path,
       fileName: row.relative_path.split('/').pop() || row.relative_path,
       recordSlug: row.slug,
+      isAnonRecord: row.is_anon === 1,
       sizeBytes: row.size_bytes,
       hasChatArchive: Boolean(row.chat_r2_key && row.chat_size_bytes > 0),
       chatSizeBytes: row.chat_size_bytes,

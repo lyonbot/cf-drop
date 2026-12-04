@@ -15,6 +15,7 @@ import {
   MessageSquare,
   Moon,
   MoreVertical,
+  Pencil,
   PenTool,
   Power,
   RefreshCw,
@@ -147,6 +148,10 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveLocked, setSaveLocked] = useState(false);
+  const [hasGuestKey, setHasGuestKey] = useState(() => Boolean(sessionStorage.getItem(guestSaveKeyStorage(liveId))));
+  const [fileNameOverride, setFileNameOverride] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
@@ -357,17 +362,31 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
       } else if (type === 'save:key') {
         if (typeof msg.saveKey === 'string') {
           sessionStorage.setItem(guestSaveKeyStorage(liveId), msg.saveKey);
+          setHasGuestKey(true);
         }
       } else if (type === 'save:denied') {
         setSaving(false);
         if (msg.reason === 'locked') {
           setSaveLocked(true);
+          setHasGuestKey(false);
           sessionStorage.removeItem(guestSaveKeyStorage(liveId));
           toast.error('管理员已修改此文件，你无法再保存');
         } else {
+          setHasGuestKey(false);
           sessionStorage.removeItem(guestSaveKeyStorage(liveId));
           toast.error('保存凭证已失效，请再点一次保存');
         }
+      } else if (type === 'room:renamed') {
+        if (typeof msg.fileName === 'string') setFileNameOverride(msg.fileName);
+        queryClient.invalidateQueries({ queryKey: ['live', 'info', liveId] });
+      } else if (type === 'rename:error') {
+        const reasons: Record<string, string> = {
+          'invalid-name': '文件名无效（不能含 / \\，长度 1-120）',
+          extension: '不能修改扩展名',
+          exists: '已存在同名文件',
+          forbidden: '没有重命名权限',
+        };
+        toast.error(reasons[String(msg.reason)] ?? '重命名失败');
       } else if (type === 'room:ended') {
         reconnectSuppressedRef.current = true;
         setSaving(false);
@@ -428,6 +447,15 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
     const saveKey = roomInfo?.isAdmin ? '' : (sessionStorage.getItem(guestSaveKeyStorage(liveId)) ?? '');
     ws.send(JSON.stringify({ type: 'room:save', saveKey }));
   }, [roomInfo?.isAdmin, liveId, saveLocked]);
+
+  const commitRename = useCallback(() => {
+    setRenaming(false);
+    const name = renameDraft.trim();
+    const ws = wsRef.current;
+    if (!name || !ws || ws.readyState !== WebSocket.OPEN) return;
+    const saveKey = roomInfo?.isAdmin ? '' : (sessionStorage.getItem(guestSaveKeyStorage(liveId)) ?? '');
+    ws.send(JSON.stringify({ type: 'room:rename', name, saveKey }));
+  }, [renameDraft, roomInfo?.isAdmin, liveId]);
 
   const handleLocalDrawioXmlChange = useCallback((nextXml: string) => {
     setDrawioXml(nextXml);
@@ -713,6 +741,11 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
     );
   }
 
+  const displayFileName = fileNameOverride ?? roomInfo.fileName;
+  // Admins always; guests only for anonymously created files while their save key is valid.
+  const canRename =
+    !isEnded && (roomInfo.isAdmin || (roomInfo.isAnonRecord && hasGuestKey && !saveLocked));
+
   const EditorIcon =
     roomInfo.editorType === 'markdown'
       ? FileText
@@ -753,13 +786,49 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
             </Link>
           </Button>
 
-          <span
-            data-testid="live-filename"
-            title={roomInfo.relativePath}
-            className="truncate text-sm font-medium max-w-[120px] sm:max-w-[220px] lg:max-w-[300px]"
-          >
-            {roomInfo.fileName}
-          </span>
+          {renaming ? (
+            <Input
+              autoFocus
+              data-testid="live-filename-input"
+              value={renameDraft}
+              maxLength={120}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              onFocus={(e) => {
+                const dot = e.target.value.lastIndexOf('.');
+                e.target.setSelectionRange(0, dot > 0 ? dot : e.target.value.length);
+              }}
+              onBlur={commitRename}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') commitRename();
+                if (e.key === 'Escape') setRenaming(false);
+              }}
+              className="h-7 w-[160px] sm:w-[240px] text-sm"
+            />
+          ) : canRename ? (
+            <button
+              type="button"
+              data-testid="live-filename"
+              title={`${displayFileName}（点击重命名）`}
+              onClick={() => {
+                setRenameDraft(displayFileName);
+                setRenaming(true);
+              }}
+              className="group flex min-w-0 items-center gap-1 rounded px-1 text-sm font-medium hover:bg-muted"
+            >
+              <span className="truncate max-w-[110px] sm:max-w-[200px] lg:max-w-[280px]">
+                {displayFileName}
+              </span>
+              <Pencil className="h-3 w-3 shrink-0 text-muted-foreground opacity-60 group-hover:opacity-100" />
+            </button>
+          ) : (
+            <span
+              data-testid="live-filename"
+              title={roomInfo.relativePath}
+              className="truncate text-sm font-medium max-w-[120px] sm:max-w-[220px] lg:max-w-[300px]"
+            >
+              {displayFileName}
+            </span>
+          )}
 
           <Badge
             variant="secondary"
@@ -1188,7 +1257,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                 selfSessionId={sessionId}
                 isAdmin={roomInfo.isAdmin}
                 readOnly={isEnded}
-                fileName={roomInfo.fileName}
+                fileName={displayFileName}
                 lockState={drawioLock}
                 xml={drawioXml}
                 onLocalXmlChange={handleLocalDrawioXmlChange}

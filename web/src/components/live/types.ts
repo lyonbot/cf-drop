@@ -31,6 +31,8 @@ export interface LiveRoomInfo {
   relativePath: string;
   fileName: string;
   recordSlug: string;
+  /** File was created by an anonymous uploader: its key holders may rename it. */
+  isAnonRecord: boolean;
   sizeBytes: number;
   hasChatArchive: boolean;
   chatSizeBytes: number;
