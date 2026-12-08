@@ -15,11 +15,13 @@ import {
   Paperclip,
   Pencil,
   Plus,
+  Terminal,
   Trash2,
   X,
 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { toast } from 'sonner';
+import { ResponsiveModal } from '@/components/layout/ResponsiveModal';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -47,7 +49,7 @@ import { cn } from '@/lib/utils';
 const MarkdownViewer = lazy(() => import('@/components/drop/MarkdownViewer'));
 
 interface UploadComposerProps {
-  isAdmin: boolean;
+  isAdmin?: boolean;
   pendingShare?: PendingSharePayload | null;
   onClearShare?: () => void;
   onUploaded?: (result: UploadResult) => void;
@@ -156,7 +158,7 @@ async function copyTextSafe(value: string): Promise<boolean> {
 }
 
 export function UploadComposer({
-  isAdmin,
+  isAdmin = false,
   pendingShare,
   onClearShare,
   onUploaded,
@@ -177,6 +179,8 @@ export function UploadComposer({
   const [result, setResult] = useState<UploadResult | null>(null);
   const [resultWasText, setResultWasText] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [curlOpen, setCurlOpen] = useState(false);
+  const [copiedCurl, setCopiedCurl] = useState<'text' | 'file' | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -431,7 +435,7 @@ export function UploadComposer({
       const res = await uploadStagedFiles({
         items: itemsToUpload,
         note,
-        isPublic: isAdmin ? isPublic : true,
+        isPublic,
         signal: controller.signal,
         onProgress: setProgress,
       });
@@ -471,7 +475,7 @@ export function UploadComposer({
           text: textBody,
           filename: textFilename.trim() || 'note.md',
           note,
-          isPublic: isAdmin ? isPublic : true,
+          isPublic,
         });
         setResult(res);
         setResultWasText(true);
@@ -515,7 +519,7 @@ export function UploadComposer({
       const res = await uploadStagedFiles({
         items: itemsToUpload,
         note,
-        isPublic: isAdmin ? isPublic : true,
+        isPublic,
         signal: controller.signal,
         onProgress: setProgress,
       });
@@ -562,6 +566,52 @@ export function UploadComposer({
   }
 
   const shareUrl = result ? `${window.location.origin}/f/${result.slug}` : '';
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const authHeaderLine = isAdmin ? '  -H "Authorization: Bearer <PASSWORD>" \\\n' : '';
+  const curlTextExample = [
+    `curl -sS -X POST "${origin}/api/upload/text" \\`,
+    ...(isAdmin ? ['  -H "Authorization: Bearer <PASSWORD>" \\'] : []),
+    '  -H "Content-Type: application/json" \\',
+    `  -d '{"text":"Hello cf-drop","filename":"note.md","isPublic":${isPublic}}'`,
+  ].join('\n');
+
+  const curlFileExample = [
+    '# 1. 初始化上传（获取 recordId / fileId / uploadToken）',
+    'FILE="demo.txt"',
+    'SIZE=$(wc -c < "$FILE" | tr -d \' \')',
+    `curl -sS -X POST "${origin}/api/upload/init" \\`,
+    ...(isAdmin ? ['  -H "Authorization: Bearer <PASSWORD>" \\'] : []),
+    '  -H "Content-Type: application/json" \\',
+    `  -d "{\\"isPublic\\":${isPublic},\\"files\\":[{\\"relativePath\\":\\"$FILE\\",\\"sizeBytes\\":$SIZE}]}"`,
+    '',
+    '# 2. 上传文件数据（替换 <RECORD_ID>、<FILE_ID>、<UPLOAD_TOKEN>）',
+    `curl -sS -X PUT "${origin}/api/upload/part?recordId=<RECORD_ID>&fileId=<FILE_ID>&partNumber=1" \\`,
+    isAdmin
+      ? authHeaderLine.trimEnd()
+      : '  -H "X-Upload-Token: <UPLOAD_TOKEN>" \\',
+    '  --data-binary @"$FILE"',
+    '',
+    '# 3. 完成上传（替换 <ETAG>）',
+    `curl -sS -X POST "${origin}/api/upload/complete" \\`,
+    ...(isAdmin ? ['  -H "Authorization: Bearer <PASSWORD>" \\'] : []),
+    '  -H "Content-Type: application/json" \\',
+    isAdmin
+      ? '  -d \'{"recordId":"<RECORD_ID>","files":[{"fileId":"<FILE_ID>","parts":[{"partNumber":1,"etag":"<ETAG>"}]}]}\''
+      : '  -d \'{"recordId":"<RECORD_ID>","uploadToken":"<UPLOAD_TOKEN>","files":[{"fileId":"<FILE_ID>","parts":[{"partNumber":1,"etag":"<ETAG>"}]}]}\'',
+  ].join('\n');
+
+  async function copyCurlExample(kind: 'text' | 'file') {
+    const content = kind === 'text' ? curlTextExample : curlFileExample;
+    const ok = await copyTextSafe(content);
+    if (!ok) {
+      toast.error('复制失败，请手动复制');
+      return;
+    }
+    setCopiedCurl(kind);
+    setTimeout(() => setCopiedCurl((prev) => (prev === kind ? null : prev)), 1800);
+    toast.success('curl 命令已复制');
+  }
 
   async function copyShareUrl(raw = false) {
     if (!shareUrl) return;
@@ -667,7 +717,7 @@ export function UploadComposer({
               </TabsTrigger>
             </TabsList>
 
-            {isAdmin ? (
+            <div className="flex items-center gap-2">
               <label className="flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1 text-xs select-none">
                 {isPublic ? (
                   <Globe className="h-3.5 w-3.5 text-primary" />
@@ -681,7 +731,19 @@ export function UploadComposer({
                   data-testid="composer-public-switch"
                 />
               </label>
-            ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label="curl 投递示例"
+                title="curl 投递示例"
+                data-testid="composer-curl-button"
+                onClick={() => setCurlOpen(true)}
+                className="h-8 w-8 shrink-0"
+              >
+                <Terminal className="h-3.5 w-3.5" />
+              </Button>
+            </div>
           </div>
 
           <TabsContent value="files" className="space-y-3 mt-0">
@@ -1079,6 +1141,72 @@ export function UploadComposer({
           </div>
         </div>
       </CardContent>
+
+      <ResponsiveModal
+        open={curlOpen}
+        onOpenChange={setCurlOpen}
+        title="curl 投递示例"
+        description={
+          isAdmin
+            ? '使用命令行通过 API 投递纯文本或文件；管理员请求需携带 Authorization 请求头。'
+            : '匿名投递开启时，可直接通过 curl 命令行投递纯文本或文件。'
+        }
+        contentClassName="sm:max-w-2xl"
+      >
+        <div className="space-y-4" data-testid="composer-curl-modal">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium">纯文本投递</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void copyCurlExample('text')}
+                data-testid="copy-curl-text"
+                className="h-7 gap-1 px-2 text-xs"
+              >
+                {copiedCurl === 'text' ? (
+                  <Check className="h-3 w-3 text-emerald-500" />
+                ) : (
+                  <Copy className="h-3 w-3" />
+                )}
+                {copiedCurl === 'text' ? '已复制' : '复制'}
+              </Button>
+            </div>
+            <pre className="overflow-x-auto rounded-lg border bg-muted/50 p-3 font-mono text-[11px] leading-relaxed">
+              {curlTextExample}
+            </pre>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium">文件投递（init → part → complete）</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void copyCurlExample('file')}
+                data-testid="copy-curl-file"
+                className="h-7 gap-1 px-2 text-xs"
+              >
+                {copiedCurl === 'file' ? (
+                  <Check className="h-3 w-3 text-emerald-500" />
+                ) : (
+                  <Copy className="h-3 w-3" />
+                )}
+                {copiedCurl === 'file' ? '已复制' : '复制'}
+              </Button>
+            </div>
+            <pre className="overflow-x-auto rounded-lg border bg-muted/50 p-3 font-mono text-[11px] leading-relaxed">
+              {curlFileExample}
+            </pre>
+          </div>
+
+          <p className="text-[11px] text-muted-foreground">
+            提示：<code className="font-mono">isPublic</code> 设为 <code className="font-mono">true</code> 为公开访问，设为 <code className="font-mono">false</code> 则仅管理员可见。
+          </p>
+        </div>
+      </ResponsiveModal>
     </Card>
   );
 }

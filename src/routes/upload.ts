@@ -71,7 +71,7 @@ export const uploadRoutes = new Hono<AppEnv>()
     const recordId = createEntityId();
     const slug = createShortSlug();
     const userId = isAdmin ? c.get('userId') : DEFAULT_USER_ID;
-    const isPublic = isAdmin ? (body.isPublic === false ? 0 : 1) : 1;
+    const isPublic = body.isPublic === false ? 0 : 1;
 
     try {
       await db
@@ -438,7 +438,7 @@ export const uploadRoutes = new Hono<AppEnv>()
           user_id: userId,
           note: (body.note ?? '').trim(),
           total_size: sizeBytes,
-          is_public: isAdmin ? (body.isPublic === false ? 0 : 1) : 1,
+          is_public: body.isPublic === false ? 0 : 1,
           status: 'active',
           is_anon: isAdmin ? 0 : 1,
           anon_epoch: anonEpoch,
