@@ -13,7 +13,7 @@ import type {
   SocketId,
 } from '@excalidraw/excalidraw/types';
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
@@ -24,7 +24,17 @@ import {
   sortElementsByIndex,
   type ExcalidrawElementLike,
 } from '@shared/excalidraw-doc';
+import {
+  ExcalidrawIconPicker,
+  insertLucideIconAt,
+  LUCIDE_ICON_DRAG_MIME,
+  type LucideIconDragPayload,
+} from '@/components/live/ExcalidrawIconPicker';
 import { useYjsWsBinding } from '@/hooks/use-yjs-ws-binding';
+import {
+  loadExcalidrawLibrary,
+  saveExcalidrawLibrary,
+} from '@/lib/excalidraw-wireframe-lib';
 import { useTheme } from '@/lib/theme';
 
 interface LiveExcalidrawEditorProps {
@@ -197,15 +207,62 @@ export function LiveExcalidrawEditor({
     []
   );
 
+  const initialData = useMemo(() => ({ libraryItems: loadExcalidrawLibrary() }), []);
+  const excalidrawTheme = resolvedTheme === 'dark' ? 'dark' : 'light';
+
+  const renderTopRightUI = useCallback(
+    () => (readOnly ? null : <ExcalidrawIconPicker api={api} theme={excalidrawTheme} />),
+    [api, excalidrawTheme, readOnly]
+  );
+
+  const handleDragOver = useCallback(
+    (e: DragEvent<HTMLDivElement>) => {
+      if (readOnly || !api) return;
+      if (e.dataTransfer.types.includes(LUCIDE_ICON_DRAG_MIME)) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }
+    },
+    [api, readOnly]
+  );
+
+  const handleDrop = useCallback(
+    (e: DragEvent<HTMLDivElement>) => {
+      if (readOnly || !api) return;
+      const raw = e.dataTransfer.getData(LUCIDE_ICON_DRAG_MIME);
+      if (!raw) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      try {
+        const payload = JSON.parse(raw) as LucideIconDragPayload;
+        const rect = e.currentTarget.getBoundingClientRect();
+        const appState = api.getAppState();
+        const zoom = appState.zoom.value || 1;
+        const sceneX = (e.clientX - rect.left) / zoom - appState.scrollX;
+        const sceneY = (e.clientY - rect.top) / zoom - appState.scrollY;
+        insertLucideIconAt(api, { ...payload, sceneX, sceneY });
+      } catch {
+        // Ignore malformed drag payload
+      }
+    },
+    [api, readOnly]
+  );
+
   return (
     <div
       data-testid="excalidraw-container"
       data-element-count={elementCount}
+      onDragOverCapture={handleDragOver}
+      onDropCapture={handleDrop}
       className="relative min-h-0 w-full flex-1 overflow-hidden"
     >
       <Excalidraw
         excalidrawAPI={setApi}
-        theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
+        initialData={initialData}
+        onLibraryChange={saveExcalidrawLibrary}
+        renderTopRightUI={renderTopRightUI}
+        theme={excalidrawTheme}
         viewModeEnabled={readOnly}
         isCollaborating
         onChange={handleChange as never}

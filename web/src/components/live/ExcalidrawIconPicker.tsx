@@ -1,0 +1,295 @@
+import { CaptureUpdateAction, convertToExcalidrawElements } from '@excalidraw/excalidraw';
+import type { FileId } from '@excalidraw/excalidraw/element/types';
+import type { BinaryFileData, DataURL, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
+import { Loader2, Search, Shapes, X } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { type DragEvent, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+export const LUCIDE_ICON_DRAG_MIME = 'application/x-cfdrop-lucide-icon';
+
+export interface LucideIconDragPayload {
+  name: string;
+  dataURL: DataURL;
+}
+
+export function insertLucideIconAt(
+  api: ExcalidrawImperativeAPI,
+  payload: LucideIconDragPayload & { sceneX: number; sceneY: number }
+): void {
+  const fileId = `lucide-${payload.name}-${crypto.randomUUID().slice(0, 8)}` as FileId;
+  const file: BinaryFileData = {
+    id: fileId,
+    dataURL: payload.dataURL,
+    mimeType: 'image/svg+xml',
+    created: Date.now(),
+  };
+
+  const [imageEl] = convertToExcalidrawElements([
+    {
+      type: 'image',
+      x: payload.sceneX - ICON_SIZE_ON_CANVAS / 2,
+      y: payload.sceneY - ICON_SIZE_ON_CANVAS / 2,
+      width: ICON_SIZE_ON_CANVAS,
+      height: ICON_SIZE_ON_CANVAS,
+      fileId,
+      status: 'saved',
+    },
+  ]);
+
+  api.addFiles([file]);
+  api.updateScene({
+    elements: [...api.getSceneElementsIncludingDeleted(), imageEl],
+    appState: {
+      selectedElementIds: { [imageEl.id]: true },
+    },
+    captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+  });
+}
+
+interface ExcalidrawIconPickerProps {
+  api: ExcalidrawImperativeAPI | null;
+  theme: 'light' | 'dark';
+}
+
+const MAX_VISIBLE_ICONS = 96;
+const ICON_SIZE_ON_CANVAS = 64;
+
+const COLOR_PRESETS_LIGHT = [
+  '#1e1e1e',
+  '#495057',
+  '#1971c2',
+  '#2f9e44',
+  '#e03131',
+  '#f08c00',
+  '#9c36b5',
+];
+
+const COLOR_PRESETS_DARK = [
+  '#f8f9fa',
+  '#adb5bd',
+  '#4dabf7',
+  '#51cf66',
+  '#ff6b6b',
+  '#fcc419',
+  '#cc5de8',
+];
+
+function svgElementToDataUrl(svgEl: SVGSVGElement, strokeColor: string): DataURL {
+  const clone = svgEl.cloneNode(true) as SVGSVGElement;
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  clone.setAttribute('width', String(ICON_SIZE_ON_CANVAS));
+  clone.setAttribute('height', String(ICON_SIZE_ON_CANVAS));
+  clone.setAttribute('stroke', strokeColor);
+  clone.removeAttribute('class');
+
+  const xml = new XMLSerializer().serializeToString(clone);
+  const bytes = new TextEncoder().encode(xml);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return `data:image/svg+xml;base64,${btoa(binary)}` as DataURL;
+}
+
+export function ExcalidrawIconPicker({ api, theme }: ExcalidrawIconPickerProps) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [iconsMap, setIconsMap] = useState<Record<string, LucideIcon> | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [color, setColor] = useState(() => (theme === 'dark' ? '#f8f9fa' : '#1e1e1e'));
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // Sync default ink color when theme changes if user hasn't picked a custom accent
+  useEffect(() => {
+    setColor((prev) => {
+      if (theme === 'dark' && prev === '#1e1e1e') return '#f8f9fa';
+      if (theme === 'light' && prev === '#f8f9fa') return '#1e1e1e';
+      return prev;
+    });
+  }, [theme]);
+
+  // Lazy-load the full Lucide icon registry only when the picker is opened
+  useEffect(() => {
+    if (!open || iconsMap) return;
+    let cancelled = false;
+    setLoading(true);
+    import('lucide-react/dist/esm/icons/index.mjs')
+      .then((mod) => {
+        if (!cancelled) {
+          setIconsMap(mod as unknown as Record<string, LucideIcon>);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, iconsMap]);
+
+  // Close on Escape or outside click
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    const onPointerDown = (e: globalThis.PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [open]);
+
+  const iconEntries = useMemo(() => {
+    if (!iconsMap) return [];
+    const entries = Object.entries(iconsMap);
+    const needle = query.trim().toLowerCase().replace(/[\s_-]+/g, '');
+    if (!needle) return entries;
+    return entries.filter(([name]) => name.toLowerCase().includes(needle));
+  }, [iconsMap, query]);
+
+  const visibleEntries = useMemo(
+    () => iconEntries.slice(0, MAX_VISIBLE_ICONS),
+    [iconEntries]
+  );
+
+  const handleInsertIcon = useCallback(
+    (name: string, e: MouseEvent<HTMLButtonElement>) => {
+      if (!api) return;
+      const svgEl = e.currentTarget.querySelector('svg');
+      if (!svgEl) return;
+
+      const dataURL = svgElementToDataUrl(svgEl, color);
+      const appState = api.getAppState();
+      const zoom = appState.zoom.value || 1;
+      const sceneX = appState.width / (2 * zoom) - appState.scrollX;
+      const sceneY = appState.height / (2 * zoom) - appState.scrollY;
+
+      insertLucideIconAt(api, { name, dataURL, sceneX, sceneY });
+      setOpen(false);
+    },
+    [api, color]
+  );
+
+  const handleDragStart = useCallback(
+    (name: string, e: DragEvent<HTMLButtonElement>) => {
+      const svgEl = e.currentTarget.querySelector('svg');
+      if (!svgEl) return;
+      const dataURL = svgElementToDataUrl(svgEl, color);
+      const payload: LucideIconDragPayload = { name, dataURL };
+      e.dataTransfer.setData(LUCIDE_ICON_DRAG_MIME, JSON.stringify(payload));
+      e.dataTransfer.effectAllowed = 'copy';
+    },
+    [color]
+  );
+
+  const presets = theme === 'dark' ? COLOR_PRESETS_DARK : COLOR_PRESETS_LIGHT;
+
+  return (
+    <div ref={containerRef} className="relative flex items-center">
+      <button
+        type="button"
+        data-testid="excalidraw-icon-picker-trigger"
+        onClick={() => setOpen((v) => !v)}
+        disabled={!api}
+        title="插入 Lucide 图标"
+        className="flex h-9 items-center gap-1.5 rounded-lg border border-black/10 bg-[var(--island-bg-color,#ffffff)] px-2.5 text-xs font-medium text-[var(--color-on-surface,#1b1b1f)] shadow-xs transition hover:bg-black/5 disabled:opacity-50 dark:border-white/15 dark:hover:bg-white/10"
+      >
+        <Shapes className="h-4 w-4" />
+        <span>图标</span>
+      </button>
+
+      {open && (
+        <div
+          data-testid="excalidraw-icon-picker-panel"
+          className="absolute top-11 right-0 z-50 flex w-80 flex-col overflow-hidden rounded-xl border border-black/10 bg-[var(--island-bg-color,#ffffff)] text-[var(--color-on-surface,#1b1b1f)] shadow-xl dark:border-white/15"
+        >
+          <div className="flex items-center gap-2 border-b border-black/10 px-3 py-2 dark:border-white/10">
+            <Search className="h-4 w-4 shrink-0 opacity-60" />
+            <input
+              type="text"
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="搜索 Lucide 图标（如 user, arrow）"
+              className="w-full bg-transparent text-xs outline-none placeholder:opacity-50"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="rounded p-0.5 opacity-60 hover:opacity-100"
+                aria-label="清空搜索"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between border-b border-black/10 px-3 py-2 dark:border-white/10">
+            <span className="text-[11px] opacity-65">图标颜色</span>
+            <div className="flex items-center gap-1.5">
+              {presets.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setColor(preset)}
+                  aria-label={`选择颜色 ${preset}`}
+                  className={`h-4 w-4 rounded-full border transition ${
+                    color === preset
+                      ? 'scale-110 ring-2 ring-blue-500 ring-offset-1 dark:ring-offset-zinc-900'
+                      : 'border-black/20 dark:border-white/25'
+                  }`}
+                  style={{ backgroundColor: preset }}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="max-h-72 overflow-y-auto p-2">
+            {loading ? (
+              <div className="flex h-36 items-center justify-center gap-2 text-xs opacity-65">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>加载图标库...</span>
+              </div>
+            ) : visibleEntries.length === 0 ? (
+              <div className="flex h-28 items-center justify-center text-xs opacity-60">
+                没有匹配的图标
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-6 gap-1">
+                  {visibleEntries.map(([name, Icon]) => (
+                    <button
+                      key={name}
+                      type="button"
+                      draggable
+                      title={`${name}（点击或拖拽到画布）`}
+                      onClick={(e) => handleInsertIcon(name, e)}
+                      onDragStart={(e) => handleDragStart(name, e)}
+                      className="flex h-10 w-full cursor-grab items-center justify-center rounded-md transition hover:bg-black/8 active:cursor-grabbing dark:hover:bg-white/10"
+                      style={{ color }}
+                    >
+                      <Icon size={20} strokeWidth={1.75} />
+                    </button>
+                  ))}
+                </div>
+                {iconEntries.length > MAX_VISIBLE_ICONS && (
+                  <p className="mt-2 text-center text-[11px] opacity-55">
+                    显示前 {MAX_VISIBLE_ICONS} / {iconEntries.length} 个结果，请输入关键词缩小范围
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
