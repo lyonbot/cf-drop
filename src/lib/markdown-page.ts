@@ -20,6 +20,7 @@ export function renderDirectoryIndexHtml(opts: {
   dirPath: string;
   entries: DirectoryEntryItem[];
   parentHref?: string | null;
+  archiveHref?: string;
 }): string {
   const parts = opts.dirPath.split('/').filter(Boolean);
   const rootBack = parts.length > 0 ? '../'.repeat(parts.length) : './';
@@ -56,6 +57,10 @@ export function renderDirectoryIndexHtml(opts: {
 
   const parentRow = opts.parentHref
     ? `<tr><td class="name-cell"><a href="${escapeHtml(opts.parentHref)}">⬆️ ..</a></td><td class="size">-</td><td class="act"></td></tr>`
+    : '';
+
+  const archiveLink = opts.archiveHref
+    ? `<a class="dl" href="${escapeHtml(opts.archiveHref)}">下载(打包)</a>`
     : '';
 
   return `<!doctype html>
@@ -97,7 +102,10 @@ export function renderDirectoryIndexHtml(opts: {
   <div class="card">
     <header>
       <div class="crumbs">/${breadcrumbs}</div>
-      <span class="meta">${escapeHtml(summaryParts.join(' · ') || 'cf-drop')}</span>
+      <div style="display:flex;align-items:center;gap:0.6rem;">
+        <span class="meta">${escapeHtml(summaryParts.join(' · ') || 'cf-drop')}</span>
+        ${archiveLink}
+      </div>
     </header>
     <div class="table-wrap">
       <table>
@@ -117,12 +125,17 @@ export function renderMarkdownViewerHtml(opts: {
   title: string;
   rawHref: string;
   downloadHref?: string;
+  archiveHref?: string;
   markdownText: string;
 }): string {
   const safeJson = JSON.stringify(opts.markdownText).replace(/</g, '\\u003c');
   const dlLink = opts.downloadHref
     ? `<a class="btn" href="${escapeHtml(opts.downloadHref)}">下载</a>`
     : '';
+  const archiveLink = opts.archiveHref
+    ? `<a class="btn" href="${escapeHtml(opts.archiveHref)}">下载(打包)</a>`
+    : '';
+
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -179,6 +192,7 @@ export function renderMarkdownViewerHtml(opts: {
       <button type="button" class="btn" id="copy-raw-btn">复制原文</button>
       <a class="btn" href="${escapeHtml(opts.rawHref)}">Raw</a>
       ${dlLink}
+      ${archiveLink}
     </div>
   </div>
   <main><article id="md-root"></article></main>
@@ -199,6 +213,16 @@ export function renderMarkdownViewerHtml(opts: {
       function esc(s) {
         return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
       }
+      var pageTicket = new URLSearchParams(window.location.search).get('ticket');
+      function withTicket(u) {
+        if (!pageTicket) return u;
+        if (/^(https?:\\/\\/|\\/|#)/i.test(u)) return u;
+        var hashIdx = u.indexOf('#');
+        var base = hashIdx >= 0 ? u.slice(0, hashIdx) : u;
+        var hash = hashIdx >= 0 ? u.slice(hashIdx) : '';
+        var sep = base.indexOf('?') >= 0 ? '&' : '?';
+        return base + sep + 'ticket=' + encodeURIComponent(pageTicket) + hash;
+      }
       function isSafeUrl(u) {
         var trimmed = u.trim();
         if (!trimmed) return false;
@@ -216,13 +240,13 @@ export function renderMarkdownViewerHtml(opts: {
           .replace(/!\\[([^\\]]*)\\]\\(([^)]+)\\)/g, function (_, alt, url) {
             if (!isSafeUrl(url)) return alt;
             var idx = tokens.length;
-            tokens.push('<img src="' + url + '" alt="' + alt + '" loading="lazy" />');
+            tokens.push('<img src="' + withTicket(url) + '" alt="' + alt + '" loading="lazy" />');
             return '\\u0000CODE' + idx + '\\u0000';
           })
           .replace(/\\[([^\\]]+)\\]\\(([^)]+)\\)/g, function (_, text, url) {
             if (!isSafeUrl(url)) return text;
             var idx = tokens.length;
-            tokens.push('<a href="' + url + '" rel="noopener noreferrer">' + text + '</a>');
+            tokens.push('<a href="' + withTicket(url) + '" rel="noopener noreferrer">' + text + '</a>');
             return '\\u0000CODE' + idx + '\\u0000';
           })
           .replace(/\\*\\*([^*]+)\\*\\*/g, '<strong>$1</strong>')

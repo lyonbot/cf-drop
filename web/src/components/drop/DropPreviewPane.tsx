@@ -22,7 +22,7 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Link } from 'wouter';
 import { toast } from 'sonner';
 import type { EditorType } from '@shared/schemas';
@@ -182,6 +182,44 @@ export function DropPreviewPane({
   const shareUrl = `${window.location.origin}${basePath}`;
   const inferredEditor = file ? inferEditorType(file.relativePath) : null;
   const quickEditType = file ? inferQuickEditType(file) : null;
+
+  const resolveDropAssetUrl = useCallback(
+    (rawUrl: string): string | undefined => {
+      const trimmed = rawUrl.trim();
+      if (
+        !trimmed ||
+        trimmed.startsWith('#') ||
+        trimmed.startsWith('/') ||
+        /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)
+      ) {
+        return undefined;
+      }
+      const [pathPart, hashPart] = trimmed.split('#');
+      const [cleanRel, queryPart] = pathPart.split('?');
+      const baseDir = file?.relativePath.includes('/')
+        ? file.relativePath.slice(0, file.relativePath.lastIndexOf('/'))
+        : '';
+      const segments = baseDir ? baseDir.split('/') : [];
+      for (const seg of cleanRel.split('/')) {
+        if (!seg || seg === '.') continue;
+        if (seg === '..') {
+          if (segments.length > 0) segments.pop();
+        } else {
+          try {
+            segments.push(decodeURIComponent(seg));
+          } catch {
+            segments.push(seg);
+          }
+        }
+      }
+      if (segments.length === 0) return undefined;
+      const resolved = `/f/${encodeURIComponent(record.slug)}/${encodeDropFilePath(segments.join('/'))}`;
+      const queryItems = [queryPart, ticketParam].filter(Boolean);
+      const withQuery = queryItems.length > 0 ? `${resolved}?${queryItems.join('&')}` : resolved;
+      return hashPart ? `${withQuery}#${hashPart}` : withQuery;
+    },
+    [file?.relativePath, record.slug, ticketParam]
+  );
 
   async function handleCopy(key: string, value: string, label: string) {
     const ok = await copyText(value);
@@ -473,7 +511,10 @@ export function DropPreviewPane({
                   <div className="text-xs text-muted-foreground">正在渲染...</div>
                 }
               >
-                <MarkdownViewer content={textContentQuery.data ?? ''} />
+                <MarkdownViewer
+                  content={textContentQuery.data ?? ''}
+                  resolveAssetUrl={resolveDropAssetUrl}
+                />
               </Suspense>
             </div>
           )

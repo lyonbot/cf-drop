@@ -12,6 +12,7 @@ import {
   FolderOpen,
   Globe,
   Lock,
+  Paperclip,
   Pencil,
   Plus,
   Trash2,
@@ -50,6 +51,74 @@ interface UploadComposerProps {
   pendingShare?: PendingSharePayload | null;
   onClearShare?: () => void;
   onUploaded?: (result: UploadResult) => void;
+}
+
+interface MarkdownAttachment {
+  id: string;
+  file: File;
+  relativePath: string;
+  previewUrl: string;
+  isImage: boolean;
+}
+
+function isImageAttachment(file: File): boolean {
+  if (file.type.startsWith('image/')) return true;
+  return /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i.test(file.name);
+}
+
+function inferExtensionFromMime(mime: string): string {
+  const map: Record<string, string> = {
+    'image/png': 'png',
+    'image/jpeg': 'jpg',
+    'image/gif': 'gif',
+    'image/webp': 'webp',
+    'image/svg+xml': 'svg',
+    'image/bmp': 'bmp',
+    'image/avif': 'avif',
+    'text/plain': 'txt',
+    'text/markdown': 'md',
+    'application/pdf': 'pdf',
+    'application/zip': 'zip',
+    'application/json': 'json',
+  };
+  return map[mime.toLowerCase()] || '';
+}
+
+function sanitizeAttachmentFilename(rawName: string, mime: string, isImg: boolean): string {
+  const baseOnly = (rawName || '').split(/[/\\]/).pop()?.trim() || '';
+  const cleaned = baseOnly
+    .replace(/[\s()[\]<>#?%]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^[-.]+|[-]+$/g, '');
+
+  if (cleaned) {
+    if (!cleaned.includes('.') && mime) {
+      const ext = inferExtensionFromMime(mime);
+      if (ext) return `${cleaned}.${ext}`;
+    }
+    return cleaned;
+  }
+
+  const ext = inferExtensionFromMime(mime);
+  const fallbackStem = isImg ? 'pasted-image' : 'pasted-file';
+  return ext ? `${fallbackStem}.${ext}` : fallbackStem;
+}
+
+function buildUniqueAttachmentPath(file: File, usedPaths: Set<string>): string {
+  const isImg = isImageAttachment(file);
+  const safeName = sanitizeAttachmentFilename(file.name, file.type, isImg);
+  const dotIdx = safeName.lastIndexOf('.');
+  const stem = dotIdx > 0 ? safeName.slice(0, dotIdx) : safeName;
+  const ext = dotIdx > 0 ? safeName.slice(dotIdx) : '';
+
+  let candidate = `assets/${safeName}`;
+  let counter = 2;
+  while (usedPaths.has(candidate)) {
+    candidate = `assets/${stem}-${counter}${ext}`;
+    counter += 1;
+  }
+  usedPaths.add(candidate);
+  return candidate;
 }
 
 function getFileIcon(name: string, type?: string) {
@@ -99,6 +168,7 @@ export function UploadComposer({
   const [textBody, setTextBody] = useState('');
   const [textFilename, setTextFilename] = useState('note.md');
   const [textPreview, setTextPreview] = useState(false);
+  const [textAttachments, setTextAttachments] = useState<MarkdownAttachment[]>([]);
   const [note, setNote] = useState('');
   const [isPublic, setIsPublic] = useState(true);
   const [dragging, setDragging] = useState(false);
@@ -110,7 +180,102 @@ export function UploadComposer({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
+  const textAreaRef = useRef<HTMLTextAreaElement>(null);
+  const textAttachmentInputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  const textAttachmentsRef = useRef<MarkdownAttachment[]>([]);
+  textAttachmentsRef.current = textAttachments;
+
+  useEffect(() => {
+    return () => {
+      for (const att of textAttachmentsRef.current) {
+        URL.revokeObjectURL(att.previewUrl);
+      }
+    };
+  }, []);
+
+  const addTextAttachments = useCallback(
+    (incoming: StagedFileItem[]) => {
+      if (incoming.length === 0) return;
+      const usedPaths = new Set(textAttachmentsRef.current.map((a) => a.relativePath));
+      const cleanDocName = (textFilename.trim() || 'note.md')
+        .replace(/\\/g, '/')
+        .replace(/^\/+|\/+$/g, '');
+      if (cleanDocName) usedPaths.add(cleanDocName);
+
+      const created: MarkdownAttachment[] = incoming.map((item) => {
+        const isImage = isImageAttachment(item.file);
+        const relativePath = buildUniqueAttachmentPath(item.file, usedPaths);
+        return {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          file: item.file,
+          relativePath,
+          previewUrl: URL.createObjectURL(item.file),
+          isImage,
+        };
+      });
+
+      setTextAttachments((prev) => [...prev, ...created]);
+      setResult(null);
+
+      const snippets = created
+        .map((att) => {
+          const displayName = att.relativePath.split('/').pop() || att.relativePath;
+          return att.isImage
+            ? `![${displayName}](${att.relativePath})`
+            : `[${displayName}](${att.relativePath})`;
+        })
+        .join('\n');
+
+      const ta = textAreaRef.current;
+      if (ta && !textPreview) {
+        const start = ta.selectionStart ?? textBody.length;
+        const end = ta.selectionEnd ?? textBody.length;
+        const before = textBody.slice(0, start);
+        const after = textBody.slice(end);
+        const needLeadingNewline = before.length > 0 && !before.endsWith('\n') ? '\n' : '';
+        const needTrailingNewline = after.length > 0 && !after.startsWith('\n') ? '\n' : '';
+        const nextText = `${before}${needLeadingNewline}${snippets}${needTrailingNewline}${after}`;
+        const nextCursor =
+          before.length + needLeadingNewline.length + snippets.length;
+        setTextBody(nextText);
+        requestAnimationFrame(() => {
+          ta.focus();
+          ta.setSelectionRange(nextCursor, nextCursor);
+        });
+      } else {
+        setTextBody((prev) => (prev.trim() ? `${prev.replace(/\n+$/, '')}\n\n${snippets}` : snippets));
+      }
+    },
+    [textBody, textFilename, textPreview]
+  );
+
+  const removeTextAttachment = useCallback((id: string) => {
+    setTextAttachments((prev) => {
+      const target = prev.find((a) => a.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((a) => a.id !== id);
+    });
+  }, []);
+
+  const resolveTextAssetUrl = useCallback(
+    (rawUrl: string): string | undefined => {
+      const trimmed = rawUrl.trim().replace(/^\.\//, '');
+      let decoded = trimmed;
+      try {
+        decoded = decodeURIComponent(trimmed);
+      } catch {
+        // keep trimmed
+      }
+      const match = textAttachments.find(
+        (att) => att.relativePath === trimmed || att.relativePath === decoded
+      );
+      return match?.previewUrl;
+    },
+    [textAttachments]
+  );
 
   const addStaged = useCallback((incoming: StagedFileItem[]) => {
     if (incoming.length === 0) return;
@@ -168,8 +333,13 @@ export function UploadComposer({
       setDragging(false);
       const dropped = await getFilesFromDataTransfer(e.dataTransfer);
       if (dropped.length > 0) {
-        addStaged(dropped);
-        toast.success(`已添加 ${dropped.length} 个文件`);
+        if (tabRef.current === 'text') {
+          addTextAttachments(dropped);
+          toast.success(`已附加 ${dropped.length} 个文件`);
+        } else {
+          addStaged(dropped);
+          toast.success(`已添加 ${dropped.length} 个文件`);
+        }
       }
     };
     const onPaste = async (e: ClipboardEvent) => {
@@ -183,8 +353,13 @@ export function UploadComposer({
       const pastedFiles = await getFilesFromDataTransfer(e.clipboardData);
       if (pastedFiles.length > 0) {
         e.preventDefault();
-        addStaged(pastedFiles);
-        toast.success(`已添加 ${pastedFiles.length} 个剪贴板文件`);
+        if (tabRef.current === 'text') {
+          addTextAttachments(pastedFiles);
+          toast.success(`已粘贴并附加 ${pastedFiles.length} 个文件`);
+        } else {
+          addStaged(pastedFiles);
+          toast.success(`已添加 ${pastedFiles.length} 个剪贴板文件`);
+        }
         return;
       }
 
@@ -218,7 +393,7 @@ export function UploadComposer({
       window.removeEventListener('drop', onDrop);
       window.removeEventListener('paste', onPaste);
     };
-  }, [addStaged]);
+  }, [addStaged, addTextAttachments]);
 
   const totalStagedBytes = stagedFiles.reduce((acc, f) => acc + f.file.size, 0);
   const showMultiModeToggle =
@@ -287,15 +462,68 @@ export function UploadComposer({
       toast.error('请输入内容');
       return;
     }
+
+    if (textAttachments.length === 0) {
+      setUploading(true);
+      setResult(null);
+      try {
+        const res = await uploadTextNote({
+          text: textBody,
+          filename: textFilename.trim() || 'note.md',
+          note,
+          isPublic: isAdmin ? isPublic : true,
+        });
+        setResult(res);
+        setResultWasText(true);
+        setTextBody('');
+        setTextFilename('note.md');
+        setTextPreview(false);
+        setNote('');
+        onClearShare?.();
+        toast.success('分享已创建');
+        onUploaded?.(res);
+      } catch (err) {
+        toast.error((err as Error).message || '创建失败');
+      } finally {
+        setUploading(false);
+      }
+      return;
+    }
+
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setUploading(true);
     setResult(null);
+
     try {
-      const res = await uploadTextNote({
-        text: textBody,
-        filename: textFilename.trim() || 'note.md',
+      const cleanName =
+        (textFilename.trim() || 'note.md')
+          .replace(/\\/g, '/')
+          .replace(/^\/+|\/+$/g, '') || 'note.md';
+      const baseFilename = cleanName.split('/').pop() || 'note.md';
+      const mdFile = new File([textBody], baseFilename, {
+        type: 'text/markdown; charset=utf-8',
+      });
+      const itemsToUpload: StagedFileItem[] = [
+        { file: mdFile, relativePath: cleanName },
+        ...textAttachments.map((att) => ({
+          file: att.file,
+          relativePath: att.relativePath,
+        })),
+      ];
+
+      const res = await uploadStagedFiles({
+        items: itemsToUpload,
         note,
         isPublic: isAdmin ? isPublic : true,
+        signal: controller.signal,
+        onProgress: setProgress,
       });
+
+      for (const att of textAttachments) {
+        URL.revokeObjectURL(att.previewUrl);
+      }
+      setTextAttachments([]);
       setResult(res);
       setResultWasText(true);
       setTextBody('');
@@ -306,9 +534,15 @@ export function UploadComposer({
       toast.success('分享已创建');
       onUploaded?.(res);
     } catch (err) {
-      toast.error((err as Error).message || '创建失败');
+      if ((err as Error).name === 'AbortError') {
+        toast.info('已取消上传');
+      } else {
+        toast.error((err as Error).message || '创建失败');
+      }
     } finally {
+      abortControllerRef.current = null;
       setUploading(false);
+      setProgress(null);
     }
   }
 
@@ -631,6 +865,23 @@ export function UploadComposer({
           </TabsContent>
 
           <TabsContent value="text" className="mt-0">
+            <input
+              ref={textAttachmentInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              data-testid="text-attachment-input"
+              onChange={(e) => {
+                if (e.target.files) {
+                  const files = fromFileList(e.target.files);
+                  if (files.length > 0) {
+                    addTextAttachments(files);
+                    toast.success(`已附加 ${files.length} 个文件`);
+                  }
+                }
+                e.target.value = '';
+              }}
+            />
             <div className="overflow-hidden rounded-xl border bg-background">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-2.5 py-1.5">
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -645,10 +896,22 @@ export function UploadComposer({
                   />
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 sm:gap-2">
                   <span className="hidden sm:inline text-[11px] tabular-nums text-muted-foreground">
                     {textStats.lines} 行 · {formatBytes(textStats.bytes)}
                   </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={uploading}
+                    onClick={() => textAttachmentInputRef.current?.click()}
+                    className="h-7 gap-1 px-2 text-xs"
+                    data-testid="text-attach-button"
+                  >
+                    <Paperclip className="h-3 w-3" />
+                    附件
+                  </Button>
                   <Button
                     type="button"
                     variant="ghost"
@@ -676,22 +939,78 @@ export function UploadComposer({
                   <Suspense
                     fallback={<div className="text-xs text-muted-foreground">加载预览中...</div>}
                   >
-                    <MarkdownViewer content={textBody} />
+                    <MarkdownViewer
+                      content={textBody}
+                      resolveAssetUrl={resolveTextAssetUrl}
+                    />
                   </Suspense>
                 </div>
               ) : (
                 <Textarea
+                  ref={textAreaRef}
                   value={textBody}
                   onChange={(e) => {
                     setTextBody(e.target.value);
                     if (result) setResult(null);
                   }}
                   onKeyDown={handleShortcutSubmit}
-                  placeholder="输入 Markdown 或纯文本..."
+                  placeholder="输入 Markdown 或纯文本，支持直接粘贴或拖拽图片 / 文件..."
                   className="min-h-[300px] sm:min-h-[340px] max-h-[65vh] resize-y rounded-none border-0 font-mono text-sm shadow-none focus-visible:ring-0"
                   data-testid="text-body-input"
                 />
               )}
+
+              {textAttachments.length > 0 ? (
+                <div
+                  className="border-t bg-muted/20 px-3 py-2 space-y-1.5"
+                  data-testid="text-attachments-list"
+                >
+                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                    <span>
+                      已附加 {textAttachments.length} 个文件（将随本次提交一起上传）
+                    </span>
+                    <span className="tabular-nums">
+                      {formatBytes(textAttachments.reduce((acc, a) => acc + a.file.size, 0))}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {textAttachments.map((att) => {
+                      const Icon = getFileIcon(att.relativePath, att.file.type);
+                      return (
+                        <div
+                          key={att.id}
+                          className="flex items-center gap-1.5 rounded-md border bg-background px-2 py-1 text-xs max-w-full"
+                        >
+                          {att.isImage ? (
+                            <img
+                              src={att.previewUrl}
+                              alt={att.relativePath}
+                              className="h-5 w-5 rounded object-cover shrink-0"
+                            />
+                          ) : (
+                            <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                          )}
+                          <span className="truncate max-w-[180px] font-mono text-[11px]">
+                            {att.relativePath}
+                          </span>
+                          <span className="shrink-0 tabular-nums text-[10px] text-muted-foreground">
+                            {formatBytes(att.file.size)}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={uploading}
+                            aria-label={`移除 ${att.relativePath}`}
+                            onClick={() => removeTextAttachment(att.id)}
+                            className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-destructive"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
             </div>
           </TabsContent>
         </Tabs>
@@ -721,7 +1040,7 @@ export function UploadComposer({
           />
 
           <div className="flex items-center justify-end gap-2 shrink-0">
-            {uploading && tab === 'files' ? (
+            {uploading && (tab === 'files' || textAttachments.length > 0) ? (
               <Button
                 type="button"
                 variant="destructive"

@@ -41,6 +41,7 @@ import {
   encodeDropFilePath,
   getRecordDisplayInfo,
   inferEditorType,
+  pickDefaultDropFile,
   type DropFileItem,
   type DropRecordItem,
   type FileTreeNode,
@@ -237,7 +238,7 @@ export function AdminDropsPage() {
         ) {
           setActiveSelection({
             recordId: matchedRecord.id,
-            fileId: matchedRecord.files[0]?.id ?? null,
+            fileId: pickDefaultDropFile(matchedRecord.files)?.id ?? null,
           });
         }
         return;
@@ -246,7 +247,7 @@ export function AdminDropsPage() {
     const first = items[0];
     setActiveSelection({
       recordId: first.id,
-      fileId: first.files[0]?.id ?? null,
+      fileId: pickDefaultDropFile(first.files)?.id ?? null,
     });
   }, [items, activeSelection]);
 
@@ -530,8 +531,7 @@ export function AdminDropsPage() {
     if (!activeRecord) return null;
     return (
       activeRecord.files.find((f) => f.id === activeSelection?.fileId) ??
-      activeRecord.files[0] ??
-      null
+      pickDefaultDropFile(activeRecord.files)
     );
   }, [activeRecord, activeSelection]);
 

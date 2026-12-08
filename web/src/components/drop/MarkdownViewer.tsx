@@ -76,15 +76,33 @@ marked.setOptions({
 export function MarkdownViewer({
   content,
   className,
+  resolveAssetUrl,
 }: {
   content: string;
   className?: string;
+  resolveAssetUrl?: (url: string) => string | undefined;
 }) {
   const sanitizedHtml = useMemo(() => {
     if (!content.trim()) return '';
     const rawHtml = marked.parse(content) as string;
-    return DOMPurify.sanitize(rawHtml);
-  }, [content]);
+    if (!resolveAssetUrl || typeof document === 'undefined') {
+      return DOMPurify.sanitize(rawHtml);
+    }
+    const fragment = DOMPurify.sanitize(rawHtml, { RETURN_DOM_FRAGMENT: true });
+    if (!fragment) return '';
+    for (const el of fragment.querySelectorAll('img[src], a[href]')) {
+      const attr = el.tagName === 'IMG' ? 'src' : 'href';
+      const rawVal = el.getAttribute(attr);
+      if (!rawVal) continue;
+      const resolved = resolveAssetUrl(rawVal);
+      if (resolved) {
+        el.setAttribute(attr, resolved);
+      }
+    }
+    const wrapper = document.createElement('div');
+    wrapper.appendChild(fragment);
+    return wrapper.innerHTML;
+  }, [content, resolveAssetUrl]);
 
   const containerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {

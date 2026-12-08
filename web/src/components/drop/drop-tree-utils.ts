@@ -165,9 +165,24 @@ export function classifyFilePreview(file: DropFileItem): PreviewKind {
   return 'binary';
 }
 
+export function pickDefaultDropFile(files: DropFileItem[]): DropFileItem | null {
+  if (files.length === 0) return null;
+  const indexHtml = files.find((f) => f.relativePath === 'index.html');
+  if (indexHtml) return indexHtml;
+  const readme = files.find(
+    (f) => f.relativePath === 'readme.md' || f.relativePath === 'README.md'
+  );
+  if (readme) return readme;
+  const rootMarkdown = files.find(
+    (f) => !f.relativePath.includes('/') && /\.(md|markdown)$/i.test(f.relativePath)
+  );
+  if (rootMarkdown) return rootMarkdown;
+  return files[0] ?? null;
+}
+
 export function getRecordDisplayInfo(record: DropRecordItem) {
   const files = record.files;
-  const firstFile = files[0] ?? null;
+  const firstFile = pickDefaultDropFile(files);
   const isStaticSite = files.some((f) => f.relativePath === 'index.html');
   const liveFile = files.find((f) => Boolean(f.activeLiveId)) ?? null;
 

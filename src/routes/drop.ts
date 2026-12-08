@@ -14,6 +14,7 @@ import {
 import { getDiagramKind, isBrowserUserAgent, isMarkdownPath, isSandboxMime } from '../lib/mime';
 import { hasRawTraversalAttempt, normalizeRelativePath } from '../lib/path';
 import { parseHttpRange } from '../lib/r2';
+import { createSeekableTarball, type TarballFile } from '../lib/tarball';
 
 export const dropRoutes = new Hono<AppEnv>();
 
@@ -80,11 +81,65 @@ function buildContentDisposition(
   return `${disposition}; filename="${safeAscii}"; filename*=UTF-8''${encoded}`;
 }
 
+async function serveDropTarball(
+  c: Context<AppEnv>,
+  slug: string,
+  files: FileItemRow[],
+  isPublic: boolean
+): Promise<Response> {
+  const tarFiles: TarballFile[] = files.map((f) => ({
+    name: `${slug}/${f.relative_path}`,
+    size: f.size_bytes,
+    mtime: Math.floor(f.updated_at / 1000),
+    read: async (offset, length) => {
+      if (length <= 0) return new Uint8Array(0);
+      const obj = await c.env.MY_BUCKET.get(f.r2_key, {
+        range: { offset, length },
+      });
+      if (!obj) {
+        return new Uint8Array(length);
+      }
+      return {
+        stream: obj.body as unknown as ReadableStream<Uint8Array>,
+        offset: 0,
+        length,
+      };
+    },
+  }));
+
+  const tarball = createSeekableTarball(tarFiles);
+  const rangeHeader = c.req.header('range');
+  const reader = tarball.getReader(rangeHeader);
+  if (!reader) {
+    const headers = new Headers();
+    headers.set('Content-Range', `bytes */${tarball.size}`);
+    return new Response('Range Not Satisfiable', { status: 416, headers });
+  }
+
+  const safeSlug = slug.replace(/[^\w.-]+/g, '_') || 'drop';
+  const headers = new Headers();
+  headers.set('Content-Type', 'application/x-tar');
+  headers.set('Accept-Ranges', 'bytes');
+  headers.set('Cache-Control', 'no-store');
+  headers.set('Content-Disposition', `attachment; filename="${safeSlug}.tar"`);
+  headers.set('Content-Length', String(reader.end - reader.start));
+  if (reader.hasRange) {
+    headers.set('Content-Range', `bytes ${reader.start}-${reader.end - 1}/${reader.size}`);
+  }
+  applyDropSecurityHeaders(headers, 'application/x-tar', isPublic);
+
+  return new Response(c.req.method === 'HEAD' ? null : (reader.stream as unknown as BodyInit), {
+    status: reader.hasRange ? 206 : 200,
+    headers,
+  });
+}
+
 async function serveFileItem(
   c: Context<AppEnv>,
   file: FileItemRow,
   isPublic: boolean,
-  url: URL
+  url: URL,
+  archiveHref?: string
 ): Promise<Response> {
   const isRaw = url.searchParams.get('raw') === '1';
   const isDownload = url.searchParams.get('download') === '1';
@@ -110,6 +165,7 @@ async function serveFileItem(
       title: file.relative_path,
       rawHref: rawUrl.pathname + rawUrl.search,
       downloadHref: dlUrl.pathname + dlUrl.search,
+      archiveHref,
       markdownText: mdText,
     });
     const headers = new Headers();
@@ -241,6 +297,18 @@ async function handleDropRequest(c: Context<AppEnv>): Promise<Response> {
     return c.text('Not found', 404);
   }
 
+  if (url.searchParams.get('archive') === 'tar') {
+    if (visibleFiles.length === 0) {
+      return c.text('Not found', 404);
+    }
+    return serveDropTarball(c, slug, visibleFiles, isPublic);
+  }
+
+  const archiveHref =
+    visibleFiles.length > 1
+      ? `/f/${encodeURIComponent(slug)}/?archive=tar${ticket ? `&ticket=${encodeURIComponent(ticket)}` : ''}`
+      : undefined;
+
   const rawPrefix = `/f/${slug}`;
   const encodedPrefix = `/f/${encodeURIComponent(slug)}`;
   let subPathRaw = '';
@@ -278,7 +346,7 @@ async function handleDropRequest(c: Context<AppEnv>): Promise<Response> {
   if (normalizedSub) {
     const exactFile = files.find((f) => f.relative_path === normalizedSub);
     if (exactFile) {
-      return serveFileItem(c, exactFile, isPublic, url);
+      return serveFileItem(c, exactFile, isPublic, url, archiveHref);
     }
   }
 
@@ -302,7 +370,14 @@ async function handleDropRequest(c: Context<AppEnv>): Promise<Response> {
   for (const candidate of candidateOrder) {
     const hit = visibleFiles.find((f) => f.relative_path === candidate);
     if (hit) {
-      return serveFileItem(c, hit, isPublic, url);
+      return serveFileItem(c, hit, isPublic, url, archiveHref);
+    }
+  }
+
+  if (!dirPrefix) {
+    const rootFiles = visibleFiles.filter((f) => !f.relative_path.includes('/'));
+    if (rootFiles.length === 1 && isMarkdownPath(rootFiles[0].relative_path)) {
+      return serveFileItem(c, rootFiles[0], isPublic, url, archiveHref);
     }
   }
 
@@ -319,6 +394,7 @@ async function handleDropRequest(c: Context<AppEnv>): Promise<Response> {
     dirPath: dirPrefix,
     entries,
     parentHref: normalizedSub ? `../${ticketQuery}` : null,
+    archiveHref,
   });
   const headers = new Headers();
   headers.set('Content-Type', 'text/html; charset=utf-8');
