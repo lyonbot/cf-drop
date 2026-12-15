@@ -568,37 +568,21 @@ export function UploadComposer({
   const shareUrl = result ? `${window.location.origin}/f/${result.slug}` : '';
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const authHeaderLine = isAdmin ? '  -H "Authorization: Bearer <PASSWORD>" \\\n' : '';
+  const publicQuery = isPublic ? '' : 'isPublic=false';
+  const textUrl = `${origin}/api/upload${publicQuery ? `?${publicQuery}` : ''}`;
+  const fileQuery = ['filename=demo.png', publicQuery].filter(Boolean).join('&');
+  const fileUrl = `${origin}/api/upload?${fileQuery}`;
+
   const curlTextExample = [
-    `curl -sS -X POST "${origin}/api/upload/text" \\`,
+    'echo "Hello cf-drop" | curl -sS -X POST --data-binary @- \\',
     ...(isAdmin ? ['  -H "Authorization: Bearer <PASSWORD>" \\'] : []),
-    '  -H "Content-Type: application/json" \\',
-    `  -d '{"text":"Hello cf-drop","filename":"note.md","isPublic":${isPublic}}'`,
+    `  "${textUrl}"`,
   ].join('\n');
 
   const curlFileExample = [
-    '# 1. 初始化上传（获取 recordId / fileId / uploadToken）',
-    'FILE="demo.txt"',
-    'SIZE=$(wc -c < "$FILE" | tr -d \' \')',
-    `curl -sS -X POST "${origin}/api/upload/init" \\`,
+    'curl -sS -X POST --data-binary @demo.png \\',
     ...(isAdmin ? ['  -H "Authorization: Bearer <PASSWORD>" \\'] : []),
-    '  -H "Content-Type: application/json" \\',
-    `  -d "{\\"isPublic\\":${isPublic},\\"files\\":[{\\"relativePath\\":\\"$FILE\\",\\"sizeBytes\\":$SIZE}]}"`,
-    '',
-    '# 2. 上传文件数据（替换 <RECORD_ID>、<FILE_ID>、<UPLOAD_TOKEN>）',
-    `curl -sS -X PUT "${origin}/api/upload/part?recordId=<RECORD_ID>&fileId=<FILE_ID>&partNumber=1" \\`,
-    isAdmin
-      ? authHeaderLine.trimEnd()
-      : '  -H "X-Upload-Token: <UPLOAD_TOKEN>" \\',
-    '  --data-binary @"$FILE"',
-    '',
-    '# 3. 完成上传（替换 <ETAG>）',
-    `curl -sS -X POST "${origin}/api/upload/complete" \\`,
-    ...(isAdmin ? ['  -H "Authorization: Bearer <PASSWORD>" \\'] : []),
-    '  -H "Content-Type: application/json" \\',
-    isAdmin
-      ? '  -d \'{"recordId":"<RECORD_ID>","files":[{"fileId":"<FILE_ID>","parts":[{"partNumber":1,"etag":"<ETAG>"}]}]}\''
-      : '  -d \'{"recordId":"<RECORD_ID>","uploadToken":"<UPLOAD_TOKEN>","files":[{"fileId":"<FILE_ID>","parts":[{"partNumber":1,"etag":"<ETAG>"}]}]}\'',
+    `  "${fileUrl}"`,
   ].join('\n');
 
   async function copyCurlExample(kind: 'text' | 'file') {
@@ -1156,7 +1140,7 @@ export function UploadComposer({
         <div className="space-y-4" data-testid="composer-curl-modal">
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium">纯文本投递</span>
+              <span className="text-xs font-medium">纯文本 / stdin 投递</span>
               <Button
                 type="button"
                 variant="outline"
@@ -1180,7 +1164,7 @@ export function UploadComposer({
 
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium">文件投递（init → part → complete）</span>
+              <span className="text-xs font-medium">文件投递（可选 filename 参数）</span>
               <Button
                 type="button"
                 variant="outline"
@@ -1203,7 +1187,7 @@ export function UploadComposer({
           </div>
 
           <p className="text-[11px] text-muted-foreground">
-            提示：<code className="font-mono">isPublic</code> 设为 <code className="font-mono">true</code> 为公开访问，设为 <code className="font-mono">false</code> 则仅管理员可见。
+            提示：不指定 <code className="font-mono">filename</code> 时会自动探测类型（纯文本 → <code className="font-mono">.md</code>，常见二进制格式自动识别扩展名，其余 → <code className="font-mono">.bin</code>）；<code className="font-mono">isPublic=false</code> 可设为仅管理员可见。
           </p>
         </div>
       </ResponsiveModal>

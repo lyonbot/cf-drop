@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { signScopedToken, verifyScopedToken } from '../src/lib/auth';
 import { renderMarkdownViewerHtml } from '../src/lib/markdown-page';
+import { detectExtensionFromBytes } from '../src/lib/mime';
 import { getSlicedStream, parseHttpRange } from '../src/lib/r2';
 import { createSeekableTarball } from '../src/lib/tarball';
 
@@ -145,5 +146,27 @@ describe('Phase 2: Range Parsing, Stream Slicing & Seekable Tarball', () => {
     expect(html).toContain('download');
     expect(html).toContain('!['); // embedded in JSON source, and script protects inline code & images
     expect(html).toContain('isSafeUrl');
+  });
+
+  it('detects plain text as .md, known binary signatures, and falls back to .bin', () => {
+    expect(detectExtensionFromBytes(new TextEncoder().encode('# Hello\n你好世界\n'))).toEqual({
+      ext: '.md',
+      isText: true,
+    });
+    expect(
+      detectExtensionFromBytes(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]))
+    ).toEqual({ ext: '.png', isText: false });
+    expect(detectExtensionFromBytes(new TextEncoder().encode('%PDF-1.7\n'))).toEqual({
+      ext: '.pdf',
+      isText: false,
+    });
+    expect(detectExtensionFromBytes(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14]))).toEqual({
+      ext: '.zip',
+      isText: false,
+    });
+    expect(detectExtensionFromBytes(new Uint8Array([0x00, 0x01, 0x02, 0xff, 0xfe]))).toEqual({
+      ext: '.bin',
+      isText: false,
+    });
   });
 });
