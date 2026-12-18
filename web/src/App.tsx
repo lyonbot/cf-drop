@@ -169,7 +169,7 @@ export function App() {
         </Route>
 
         {/* Diagram share pages: Worker injects <meta name="share-kind"> (src/routes/drop.ts) */}
-        <Route path="/f/:rest*">
+        <Route path="/f/*">
           {() => {
             const kind = document.querySelector('meta[name="share-kind"]')?.getAttribute('content');
             if (kind !== 'excalidraw' && kind !== 'drawio') return null;
