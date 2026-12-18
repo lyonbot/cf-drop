@@ -45,6 +45,24 @@ test.describe('Diagram share-page preview', () => {
     await expect(page.locator('iframe[title="draw.io preview"]')).toBeVisible();
   });
 
+  test('nested multi-segment .drawio path renders preview instead of SPA 404', async ({
+    page,
+    request,
+  }) => {
+    const { slug } = await upload(
+      request,
+      '中文目录/nested-arch.drawio',
+      '<mxfile><diagram id="d1" name="Page-1"><mxGraphModel/></diagram></mxfile>'
+    );
+    await page.goto(
+      `${BASE_URL}/f/${slug}/${encodeURIComponent('中文目录')}/nested-arch.drawio`
+    );
+    await expect(page.getByTestId('drawio-preview')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('iframe[title="draw.io preview"]')).toBeVisible();
+    await expect(page.getByText('中文目录/nested-arch.drawio')).toBeVisible();
+    await expect(page.getByText('页面不存在')).toHaveCount(0);
+  });
+
   test('Markdown share page renders ```mermaid blocks as SVG; bad syntax keeps an error', async ({
     page,
     request,
