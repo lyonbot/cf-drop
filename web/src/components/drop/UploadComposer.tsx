@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Check,
   CloudUpload,
   Copy,
@@ -21,10 +22,13 @@ import {
 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { toast } from 'sonner';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from 'wouter';
 import { ResponsiveModal } from '@/components/layout/ResponsiveModal';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Switch } from '@/components/ui/switch';
@@ -35,6 +39,7 @@ import {
   getFilesFromDataTransfer,
   type StagedFileItem,
 } from '@/lib/file-entry';
+import { api } from '@/lib/api';
 import { formatBytes } from '@/lib/format';
 import type { PendingSharePayload } from '@/lib/share-store';
 import {
@@ -183,6 +188,7 @@ export function UploadComposer({
   const [copied, setCopied] = useState(false);
   const [curlOpen, setCurlOpen] = useState(false);
   const [copiedCurl, setCopiedCurl] = useState<'text' | 'file' | null>(null);
+  const [curlAnon, setCurlAnon] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -575,15 +581,38 @@ export function UploadComposer({
   const fileQuery = ['filename=demo.png', publicQuery].filter(Boolean).join('&');
   const fileUrl = `${origin}/api/upload?${fileQuery}`;
 
+  // Admins can switch to the anonymous form, which drops the auth header.
+  const curlWithAuth = isAdmin && !curlAnon;
+  const authHeaderLine = '  -H "Authorization: Bearer <PASSWORD>" \\';
+
+  // Same query as App's, so it shares the cache; refetched each time the
+  // anonymous example is shown so the notice reflects the current setting.
+  const anonConfigQuery = useQuery({
+    queryKey: ['public', 'config'],
+    queryFn: async () => {
+      const res = await api.public.config.$get();
+      if (!res.ok) throw new Error('Failed to fetch public config');
+      return res.json();
+    },
+    enabled: isAdmin && curlOpen && curlAnon,
+  });
+  const anonUpload = anonConfigQuery.data?.anonUpload;
+  const anonNotice =
+    isAdmin && curlAnon && anonUpload && !anonUpload.canSubmit
+      ? anonUpload.enabled
+        ? { text: t('curlAnonUnavailable'), action: t('curlAnonAdjust') }
+        : { text: t('curlAnonOff'), action: t('curlAnonEnable') }
+      : null;
+
   const curlTextExample = [
     'echo "Hello cf-drop" | curl -sS -X POST --data-binary @- \\',
-    ...(isAdmin ? ['  -H "Authorization: Bearer <PASSWORD>" \\'] : []),
+    ...(curlWithAuth ? [authHeaderLine] : []),
     `  "${textUrl}"`,
   ].join('\n');
 
   const curlFileExample = [
     'curl -sS -X POST --data-binary @demo.png \\',
-    ...(isAdmin ? ['  -H "Authorization: Bearer <PASSWORD>" \\'] : []),
+    ...(curlWithAuth ? [authHeaderLine] : []),
     `  "${fileUrl}"`,
   ].join('\n');
 
@@ -1133,13 +1162,40 @@ export function UploadComposer({
         onOpenChange={setCurlOpen}
         title={t('curlExamples')}
         description={
-          isAdmin
-            ? t('curlDescAdmin')
-            : t('curlDescAnon')
+          !isAdmin ? t('curlDescAnon') : curlAnon ? t('curlDescAnonAdmin') : t('curlDescAdmin')
         }
         contentClassName="sm:max-w-2xl"
       >
         <div className="space-y-4" data-testid="composer-curl-modal">
+          {isAdmin ? (
+            <label className="flex w-fit cursor-pointer items-center gap-2 text-xs select-none">
+              <Checkbox
+                checked={curlAnon}
+                onCheckedChange={(v) => setCurlAnon(v === true)}
+                data-testid="curl-anon-checkbox"
+              />
+              <span>{t('curlAnonExample')}</span>
+            </label>
+          ) : null}
+
+          {anonNotice ? (
+            <div
+              className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300"
+              data-testid="curl-anon-off-notice"
+            >
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span>{anonNotice.text}</span>
+              <Link
+                href="/admin/settings"
+                onClick={() => setCurlOpen(false)}
+                className="font-medium underline underline-offset-2"
+                data-testid="curl-anon-settings-link"
+              >
+                {anonNotice.action}
+              </Link>
+            </div>
+          ) : null}
+
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium">{t('curlTextTitle')}</span>
