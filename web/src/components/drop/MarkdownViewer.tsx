@@ -18,6 +18,7 @@ import 'highlight.js/styles/github-dark.css';
 import { Marked } from 'marked';
 import { markedHighlight } from 'marked-highlight';
 import { useEffect, useMemo, useRef } from 'react';
+import { t } from '@/i18n/messages/drop';
 import { renderMermaidBlocks } from '@/lib/mermaid';
 import { cn } from '@/lib/utils';
 
@@ -110,7 +111,7 @@ export function MarkdownViewer({
   }, [sanitizedHtml]);
 
   if (!content.trim()) {
-    return <p className={cn('text-sm text-muted-foreground', className)}>暂无内容</p>;
+    return <p className={cn('text-sm text-muted-foreground', className)}>{t('noContent')}</p>;
   }
 
   return (

@@ -12,6 +12,9 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL: 'http://127.0.0.1:8787',
+    // The older specs select elements by their Chinese labels. The UI language follows the
+    // browser, so pin these runs to Chinese; i18n.spec.ts and screenshots.spec.ts set their own.
+    locale: 'zh-CN',
     trace: 'retain-on-failure',
   },
   webServer: {

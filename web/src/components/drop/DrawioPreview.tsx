@@ -1,5 +1,7 @@
 import { Loader2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { locale } from '@/i18n';
+import { t } from '@/i18n/messages/drop';
 import { useTheme } from '@/lib/theme';
 
 const LOAD_TIMEOUT_MS = 8000;
@@ -13,7 +15,7 @@ export default function DrawioPreview({ content }: { content: string }) {
   const [failed, setFailed] = useState(false);
 
   contentRef.current = content;
-  const embedUrl = `https://embed.diagrams.net/?embed=1&proto=json&spin=1&ui=min&chrome=0&dark=${
+  const embedUrl = `https://embed.diagrams.net/?embed=1&proto=json&spin=1&ui=min&chrome=0&lang=${locale}&dark=${
     resolvedTheme === 'dark' ? 1 : 0
   }`;
 
@@ -57,12 +59,12 @@ export default function DrawioPreview({ content }: { content: string }) {
       {!ready && !failed ? (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" />
-          正在加载 draw.io 预览...
+          {t('loadingDrawio')}
         </div>
       ) : null}
       {failed ? (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-background p-6 text-center text-sm text-muted-foreground">
-          无法加载 draw.io 预览服务（embed.diagrams.net），请检查网络后重试，或下载文件查看
+          {t('drawioUnavailable')}
         </div>
       ) : null}
       <iframe

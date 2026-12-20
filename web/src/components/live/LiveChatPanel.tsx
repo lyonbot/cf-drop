@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
 import { useMediaQuery } from '@/hooks/use-media-query';
+import { t } from '@/i18n/messages/live';
 import { cn } from '@/lib/utils';
 
 interface LiveChatPanelProps {
@@ -90,17 +91,17 @@ export function LiveChatPanel({
 
   const placeholder =
     wsStatus === 'connected'
-      ? '输入消息...'
+      ? t('chatPlaceholder')
       : wsStatus === 'reconnecting'
-        ? '重连中...'
-        : '连接中...';
+        ? t('chatReconnecting')
+        : t('chatConnecting');
 
   const innerContent = (
     <div className="flex h-full min-h-0 flex-col bg-card">
       <div className="flex h-11 shrink-0 items-center justify-between border-b px-3">
         <div className="flex items-center gap-2">
           <MessageSquare className="h-4 w-4 text-primary" />
-          <span className="text-sm font-semibold">讨论</span>
+          <span className="text-sm font-semibold">{t('chat')}</span>
           <Badge variant="secondary" className="font-mono text-[11px] tabular-nums">
             {messages.length}
           </Badge>
@@ -112,7 +113,7 @@ export function LiveChatPanel({
           className="h-7 w-7"
           onClick={() => onOpenChange(false)}
           data-testid="live-chat-close"
-          aria-label="关闭讨论区"
+          aria-label={t('closeChat')}
         >
           <X className="h-4 w-4" />
         </Button>
@@ -131,7 +132,7 @@ export function LiveChatPanel({
               className="flex h-full flex-col items-center justify-center text-center text-xs text-muted-foreground"
             >
               <MessageSquare className="mb-2 h-6 w-6 opacity-40" />
-              <p>{roomEnded ? '无讨论记录' : '暂无消息'}</p>
+              <p>{roomEnded ? t('chatNoHistory') : t('chatEmpty')}</p>
             </div>
           ) : (
             messages.map((msg, idx) => {
@@ -156,7 +157,7 @@ export function LiveChatPanel({
                       <span className="font-medium text-foreground">{msg.senderName}</span>
                       {msg.isAdmin ? (
                         <Badge variant="default" className="h-4 px-1 text-[10px]">
-                          管理员
+                          {t('roleAdmin')}
                         </Badge>
                       ) : null}
                       <span className="font-mono text-muted-foreground">
@@ -188,7 +189,7 @@ export function LiveChatPanel({
             className="absolute bottom-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-xs font-medium text-primary-foreground shadow-md"
           >
             <ArrowDown className="h-3 w-3" />
-            有新消息
+            {t('newMessages')}
           </button>
         ) : null}
       </div>
@@ -198,7 +199,7 @@ export function LiveChatPanel({
         data-testid="live-chat-composer"
       >
         {roomEnded ? (
-          <p className="py-1 text-center text-xs text-muted-foreground">已归档为只读</p>
+          <p className="py-1 text-center text-xs text-muted-foreground">{t('chatArchivedReadOnly')}</p>
         ) : (
           <div className="flex items-end gap-2">
             <Textarea
@@ -217,7 +218,7 @@ export function LiveChatPanel({
               disabled={wsStatus !== 'connected' || !draft.trim()}
               onClick={submitDraft}
               data-testid="live-chat-send"
-              aria-label="发送消息"
+              aria-label={t('sendMessage')}
               className="h-10 w-10 shrink-0"
             >
               <Send className="h-4 w-4" />
@@ -248,7 +249,7 @@ export function LiveChatPanel({
         className="w-[88vw] max-w-sm p-0 flex flex-col h-dvh [&>button]:hidden"
       >
         <SheetHeader className="sr-only">
-          <SheetTitle>房间讨论</SheetTitle>
+          <SheetTitle>{t('chatSheetTitle')}</SheetTitle>
         </SheetHeader>
         {innerContent}
       </SheetContent>

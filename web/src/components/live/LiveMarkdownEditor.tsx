@@ -20,6 +20,8 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { useYjsWsBinding } from '@/hooks/use-yjs-ws-binding';
+import { tc } from '@/i18n/messages/common';
+import { t } from '@/i18n/messages/live-editors';
 import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
@@ -214,12 +216,12 @@ export function LiveMarkdownEditor({
     let head = sel.from;
 
     if (kind === 'bold') {
-      const inner = selectedText || '粗体文本';
+      const inner = selectedText || t('boldText');
       insert = `**${inner}**`;
       anchor = sel.from + 2;
       head = selectedText ? sel.from + insert.length : anchor + inner.length;
     } else if (kind === 'italic') {
-      const inner = selectedText || '斜体文本';
+      const inner = selectedText || t('italicText');
       insert = `*${inner}*`;
       anchor = sel.from + 1;
       head = selectedText ? sel.from + insert.length : anchor + inner.length;
@@ -235,12 +237,12 @@ export function LiveMarkdownEditor({
         head = selectedText ? sel.from + insert.length : anchor + inner.length;
       }
     } else if (kind === 'heading') {
-      const inner = selectedText || '标题';
+      const inner = selectedText || t('headingText');
       insert = `## ${inner}`;
       anchor = sel.from + 3;
       head = selectedText ? sel.from + insert.length : anchor + inner.length;
     } else if (kind === 'link') {
-      const label = selectedText || '链接文本';
+      const label = selectedText || t('linkText');
       insert = `[${label}](https://)`;
       if (selectedText) {
         anchor = sel.from + label.length + 3;
@@ -250,7 +252,7 @@ export function LiveMarkdownEditor({
         head = anchor + label.length;
       }
     } else if (kind === 'table') {
-      insert = `\n| 列1 | 列2 |\n| --- | --- |\n| 内容 | 内容 |\n`;
+      insert = `\n| ${t('tableCol1')} | ${t('tableCol2')} |\n| --- | --- |\n| ${t('tableCell')} | ${t('tableCell')} |\n`;
       anchor = sel.from + insert.length;
       head = anchor;
     }
@@ -302,8 +304,8 @@ export function LiveMarkdownEditor({
             className="h-8 w-8 md:h-7 md:w-7"
             onClick={() => applyFormat('bold')}
             data-testid="md-format-bold"
-            aria-label="粗体"
-            title="粗体"
+            aria-label={t('bold')}
+            title={t('bold')}
           >
             <Bold className="h-3.5 w-3.5" />
           </Button>
@@ -315,8 +317,8 @@ export function LiveMarkdownEditor({
             className="h-8 w-8 md:h-7 md:w-7"
             onClick={() => applyFormat('italic')}
             data-testid="md-format-italic"
-            aria-label="斜体"
-            title="斜体"
+            aria-label={t('italic')}
+            title={t('italic')}
           >
             <Italic className="h-3.5 w-3.5" />
           </Button>
@@ -328,8 +330,8 @@ export function LiveMarkdownEditor({
             className="h-8 w-8 md:h-7 md:w-7"
             onClick={() => applyFormat('code')}
             data-testid="md-format-code"
-            aria-label="代码"
-            title="代码"
+            aria-label={t('code')}
+            title={t('code')}
           >
             <Code className="h-3.5 w-3.5" />
           </Button>
@@ -341,8 +343,8 @@ export function LiveMarkdownEditor({
             className="h-8 w-8 md:h-7 md:w-7"
             onClick={() => applyFormat('heading')}
             data-testid="md-format-heading"
-            aria-label="标题"
-            title="标题"
+            aria-label={t('heading')}
+            title={t('heading')}
           >
             <Heading2 className="h-3.5 w-3.5" />
           </Button>
@@ -354,8 +356,8 @@ export function LiveMarkdownEditor({
             className="h-8 w-8 md:h-7 md:w-7"
             onClick={() => applyFormat('link')}
             data-testid="md-format-link"
-            aria-label="链接"
-            title="链接"
+            aria-label={t('link')}
+            title={t('link')}
           >
             <LinkIcon className="h-3.5 w-3.5" />
           </Button>
@@ -367,8 +369,8 @@ export function LiveMarkdownEditor({
             className="h-8 w-8 md:h-7 md:w-7"
             onClick={() => applyFormat('table')}
             data-testid="md-format-table"
-            aria-label="表格"
-            title="表格"
+            aria-label={t('table')}
+            title={t('table')}
           >
             <TableIcon className="h-3.5 w-3.5" />
           </Button>
@@ -383,8 +385,8 @@ export function LiveMarkdownEditor({
               className="h-7 w-7"
               onClick={() => setScrollSync((s) => !s)}
               data-testid="md-scroll-sync-toggle"
-              aria-label={scrollSync ? '关闭滚动同步' : '开启滚动同步'}
-              title={scrollSync ? '已开启滚动同步' : '开启滚动同步'}
+              aria-label={scrollSync ? t('scrollSyncOff') : t('scrollSyncOn')}
+              title={scrollSync ? t('scrollSyncEnabled') : t('scrollSyncOn')}
             >
               <ArrowUpDown className={cn('h-3.5 w-3.5', !scrollSync && 'opacity-50')} />
             </Button>
@@ -394,10 +396,10 @@ export function LiveMarkdownEditor({
             <Tabs value={effectiveMode} onValueChange={(v) => setMode(v as 'edit' | 'preview')}>
               <TabsList className="h-7" data-testid="md-mobile-tabs">
                 <TabsTrigger value="edit" className="h-6 px-2.5 text-xs">
-                  编辑
+                  {tc('edit')}
                 </TabsTrigger>
                 <TabsTrigger value="preview" className="h-6 px-2.5 text-xs">
-                  预览
+                  {t('preview')}
                 </TabsTrigger>
               </TabsList>
             </Tabs>
@@ -408,13 +410,13 @@ export function LiveMarkdownEditor({
             >
               <TabsList className="h-7" data-testid="md-mode-switcher">
                 <TabsTrigger value="split" className="h-6 px-2 text-xs">
-                  分栏
+                  {t('split')}
                 </TabsTrigger>
                 <TabsTrigger value="edit" className="h-6 px-2 text-xs">
-                  编辑
+                  {tc('edit')}
                 </TabsTrigger>
                 <TabsTrigger value="preview" className="h-6 px-2 text-xs">
-                  预览
+                  {t('preview')}
                 </TabsTrigger>
               </TabsList>
             </Tabs>

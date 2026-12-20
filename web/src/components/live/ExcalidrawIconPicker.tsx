@@ -4,6 +4,7 @@ import type { BinaryFileData, DataURL, ExcalidrawImperativeAPI } from '@excalidr
 import { Loader2, Search, Shapes, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { type DragEvent, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { t } from '@/i18n/messages/live-editors';
 
 export const LUCIDE_ICON_DRAG_MIME = 'application/x-cfdrop-lucide-icon';
 
@@ -198,11 +199,11 @@ export function ExcalidrawIconPicker({ api, theme }: ExcalidrawIconPickerProps) 
         data-testid="excalidraw-icon-picker-trigger"
         onClick={() => setOpen((v) => !v)}
         disabled={!api}
-        title="插入 Lucide 图标"
+        title={t('insertIcon')}
         className="flex h-9 items-center gap-1.5 rounded-lg border border-black/10 bg-[var(--island-bg-color,#ffffff)] px-2.5 text-xs font-medium text-[var(--color-on-surface,#1b1b1f)] shadow-xs transition hover:bg-black/5 disabled:opacity-50 dark:border-white/15 dark:hover:bg-white/10"
       >
         <Shapes className="h-4 w-4" />
-        <span>图标</span>
+        <span>{t('icons')}</span>
       </button>
 
       {open && (
@@ -217,7 +218,7 @@ export function ExcalidrawIconPicker({ api, theme }: ExcalidrawIconPickerProps) 
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索 Lucide 图标（如 user, arrow）"
+              placeholder={t('iconSearchPlaceholder')}
               className="w-full bg-transparent text-xs outline-none placeholder:opacity-50"
             />
             {query && (
@@ -225,7 +226,7 @@ export function ExcalidrawIconPicker({ api, theme }: ExcalidrawIconPickerProps) 
                 type="button"
                 onClick={() => setQuery('')}
                 className="rounded p-0.5 opacity-60 hover:opacity-100"
-                aria-label="清空搜索"
+                aria-label={t('clearSearch')}
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -233,14 +234,14 @@ export function ExcalidrawIconPicker({ api, theme }: ExcalidrawIconPickerProps) 
           </div>
 
           <div className="flex items-center justify-between border-b border-black/10 px-3 py-2 dark:border-white/10">
-            <span className="text-[11px] opacity-65">图标颜色</span>
+            <span className="text-[11px] opacity-65">{t('iconColor')}</span>
             <div className="flex items-center gap-1.5">
               {presets.map((preset) => (
                 <button
                   key={preset}
                   type="button"
                   onClick={() => setColor(preset)}
-                  aria-label={`选择颜色 ${preset}`}
+                  aria-label={t('pickColor', { color: preset })}
                   className={`h-4 w-4 rounded-full border transition ${
                     color === preset
                       ? 'scale-110 ring-2 ring-blue-500 ring-offset-1 dark:ring-offset-zinc-900'
@@ -256,11 +257,11 @@ export function ExcalidrawIconPicker({ api, theme }: ExcalidrawIconPickerProps) 
             {loading ? (
               <div className="flex h-36 items-center justify-center gap-2 text-xs opacity-65">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                <span>加载图标库...</span>
+                <span>{t('loadingIcons')}</span>
               </div>
             ) : visibleEntries.length === 0 ? (
               <div className="flex h-28 items-center justify-center text-xs opacity-60">
-                没有匹配的图标
+                {t('noIcons')}
               </div>
             ) : (
               <>
@@ -270,7 +271,7 @@ export function ExcalidrawIconPicker({ api, theme }: ExcalidrawIconPickerProps) 
                       key={name}
                       type="button"
                       draggable
-                      title={`${name}（点击或拖拽到画布）`}
+                      title={t('iconTitle', { name })}
                       onClick={(e) => handleInsertIcon(name, e)}
                       onDragStart={(e) => handleDragStart(name, e)}
                       className="flex h-10 w-full cursor-grab items-center justify-center rounded-md transition hover:bg-black/8 active:cursor-grabbing dark:hover:bg-white/10"
@@ -282,7 +283,7 @@ export function ExcalidrawIconPicker({ api, theme }: ExcalidrawIconPickerProps) 
                 </div>
                 {iconEntries.length > MAX_VISIBLE_ICONS && (
                   <p className="mt-2 text-center text-[11px] opacity-55">
-                    显示前 {MAX_VISIBLE_ICONS} / {iconEntries.length} 个结果，请输入关键词缩小范围
+                    {t('showingFirst', { max: MAX_VISIBLE_ICONS, total: iconEntries.length })}
                   </p>
                 )}
               </>

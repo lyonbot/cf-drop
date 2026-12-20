@@ -44,6 +44,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { t } from '@/i18n/messages/admin-live';
+import { tc } from '@/i18n/messages/common';
 import { api } from '@/lib/api';
 import { formatBytes, formatRelativeTime, formatTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -60,7 +62,7 @@ function getEditorMeta(editorType: string) {
   if (editorType === 'markdown') return { label: 'Markdown', Icon: FileText };
   if (editorType === 'drawio') return { label: 'draw.io', Icon: Workflow };
   if (editorType === 'excalidraw') return { label: 'Excalidraw', Icon: PenTool };
-  return { label: '白板（已停用）', Icon: PenTool };
+  return { label: t('whiteboardDisabled'), Icon: PenTool };
 }
 
 export function AdminLivePage() {
@@ -119,7 +121,7 @@ export function AdminLivePage() {
       });
       if (!uploadRes.ok) {
         const err = (await uploadRes.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error || '创建文档失败');
+        throw new Error(err.error || t('createDocFailed'));
       }
       const uploadData = await uploadRes.json();
       const liveRes = await api.admin.live.$post({
@@ -131,7 +133,7 @@ export function AdminLivePage() {
       });
       if (!liveRes.ok) {
         const err = (await liveRes.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error || '创建协作房间失败');
+        throw new Error(err.error || t('createRoomFailed'));
       }
       return (await liveRes.json()) as { liveId: string };
     },
@@ -141,11 +143,11 @@ export function AdminLivePage() {
       queryClient.invalidateQueries({ queryKey: ['admin', 'live'] });
       queryClient.invalidateQueries({ queryKey: ['admin', 'records'] });
       queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
-      toast.success('协作房间已创建');
+      toast.success(t('roomCreated'));
       navigate(`/live/${data.liveId}`);
     },
     onError: (err) => {
-      toast.error((err as Error).message || '创建失败');
+      toast.error((err as Error).message || t('createFailed'));
     },
   });
 
@@ -164,7 +166,7 @@ export function AdminLivePage() {
         if (res.status === 409 && errData.existingLiveId) {
           return { liveId: errData.existingLiveId };
         }
-        throw new Error(errData.error || '发起 Live 失败');
+        throw new Error(errData.error || t('startLiveFailed'));
       }
       return { liveId: (data as { liveId: string }).liveId };
     },
@@ -174,7 +176,7 @@ export function AdminLivePage() {
       navigate(`/live/${data.liveId}`);
     },
     onError: (err) => {
-      toast.error((err as Error).message || '发起 Live 失败');
+      toast.error((err as Error).message || t('startLiveFailed'));
     },
   });
 
@@ -182,16 +184,16 @@ export function AdminLivePage() {
     mutationFn: async (id: string) => {
       setBusyId(id);
       const res = await api.admin.live[':id'].end.$post({ param: { id } });
-      if (!res.ok) throw new Error('结束会话失败');
+      if (!res.ok) throw new Error(t('endSessionFailed'));
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'live'] });
       queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
-      toast.success('Live 会话已结束并归档');
+      toast.success(t('sessionEnded'));
     },
     onError: (err) => {
-      toast.error((err as Error).message || '结束失败');
+      toast.error((err as Error).message || t('endFailed'));
     },
     onSettled: () => setBusyId(null),
   });
@@ -200,16 +202,16 @@ export function AdminLivePage() {
     mutationFn: async (id: string) => {
       setBusyId(id);
       const res = await api.admin.live[':id'].chat.$delete({ param: { id } });
-      if (!res.ok) throw new Error('删除归档失败');
+      if (!res.ok) throw new Error(t('deleteArchiveFailed'));
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'live'] });
       queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
-      toast.success('已删除讨论区归档');
+      toast.success(t('archiveDeleted'));
     },
     onError: (err) => {
-      toast.error((err as Error).message || '删除归档失败');
+      toast.error((err as Error).message || t('deleteArchiveFailed'));
     },
     onSettled: () => setBusyId(null),
   });
@@ -220,11 +222,11 @@ export function AdminLivePage() {
     setChatLoading(true);
     try {
       const res = await api.admin.live[':id'].chat.$get({ param: { id } });
-      if (!res.ok) throw new Error('读取讨论记录失败');
+      if (!res.ok) throw new Error(t('loadChatFailed'));
       const data = await res.json();
       setChatMessages(data.messages as ChatLogItem[]);
     } catch {
-      toast.error('读取讨论记录失败');
+      toast.error(t('loadChatFailed'));
       setChatPreviewId(null);
     } finally {
       setChatLoading(false);
@@ -236,10 +238,10 @@ export function AdminLivePage() {
     try {
       await navigator.clipboard.writeText(url);
       setCopiedId(id);
-      toast.success('房间链接已复制');
+      toast.success(t('linkCopied'));
       setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1500);
     } catch {
-      toast.error('复制失败');
+      toast.error(tc('copyFailed'));
     }
   }
 
@@ -299,7 +301,7 @@ export function AdminLivePage() {
   return (
     <div className="space-y-5" data-testid="admin-live-page">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold tracking-tight">Live 协作</h1>
+        <h1 className="text-xl font-bold tracking-tight">{t('pageTitle')}</h1>
         <div className="flex items-center gap-2">
           <Button
             type="button"
@@ -309,7 +311,7 @@ export function AdminLivePage() {
             className="h-8 gap-1.5 text-xs"
           >
             <RefreshCw className={cn('h-3.5 w-3.5', liveQuery.isFetching && 'animate-spin')} />
-            刷新
+            {tc('refresh')}
           </Button>
           <Button
             type="button"
@@ -318,7 +320,7 @@ export function AdminLivePage() {
             className="h-8 gap-1.5 text-xs"
           >
             <Plus className="h-3.5 w-3.5" />
-            新建房间
+            {t('newRoom')}
           </Button>
         </div>
       </div>
@@ -326,14 +328,14 @@ export function AdminLivePage() {
       <Card className="py-4 gap-3">
         <CardHeader className="px-4 sm:px-5 pb-0 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle className="text-base">协作房间 ({allItems.length})</CardTitle>
+            <CardTitle className="text-base">{t('roomsTitle', { n: allItems.length })}</CardTitle>
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1 rounded-lg border p-0.5 text-xs">
                 {(
                   [
-                    ['all', `全部 (${allItems.length})`],
-                    ['active', `进行中 (${activeCount})`],
-                    ['ended', `已结束 (${endedCount})`],
+                    ['all', t('filterAll', { n: allItems.length })],
+                    ['active', t('filterActive', { n: activeCount })],
+                    ['ended', t('filterEnded', { n: endedCount })],
                   ] as const
                 ).map(([key, label]) => (
                   <button
@@ -355,7 +357,7 @@ export function AdminLivePage() {
               <div className="flex items-center gap-1 rounded-lg border p-0.5 text-xs">
                 {(
                   [
-                    ['all', '全部类型'],
+                    ['all', t('allTypes')],
                     ['markdown', 'Markdown'],
                     ['excalidraw', 'Excalidraw'],
                     ['drawio', 'draw.io'],
@@ -384,13 +386,13 @@ export function AdminLivePage() {
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索文件名、房间 ID..."
+              placeholder={t('searchPlaceholder')}
               className="h-8 pl-8 pr-8 text-xs"
             />
             {search ? (
               <button
                 type="button"
-                aria-label="清空搜索"
+                aria-label={t('clearSearch')}
                 onClick={() => setSearch('')}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               >
@@ -409,21 +411,21 @@ export function AdminLivePage() {
             </div>
           ) : liveQuery.isError ? (
             <div className="flex flex-col items-center gap-2 py-10 text-sm text-muted-foreground">
-              <p>加载协作列表失败</p>
+              <p>{t('loadListFailed')}</p>
               <Button variant="outline" size="sm" onClick={() => liveQuery.refetch()}>
-                重试
+                {tc('retry')}
               </Button>
             </div>
           ) : filteredItems.length === 0 ? (
             <div className="py-10 text-center text-sm text-muted-foreground space-y-2">
-              <p>{allItems.length === 0 ? '暂无协作房间' : '无匹配的协作房间'}</p>
+              <p>{allItems.length === 0 ? t('noRooms') : t('noMatches')}</p>
               {allItems.length === 0 ? (
                 <div className="flex justify-center gap-2">
                   <Button size="sm" variant="outline" onClick={() => setCreateOpen(true)}>
-                    新建空白房间
+                    {t('newBlankRoom')}
                   </Button>
                   <Button asChild size="sm" variant="ghost">
-                    <Link href="/admin/drops">前往文件与笔记</Link>
+                    <Link href="/admin/drops">{t('goToFiles')}</Link>
                   </Button>
                 </div>
               ) : null}
@@ -451,24 +453,24 @@ export function AdminLivePage() {
                         {fileName}
                       </Link>
                       <Badge variant={session.status === 'active' ? 'default' : 'secondary'}>
-                        {session.status === 'active' ? '进行中' : '已结束'}
+                        {session.status === 'active' ? t('statusActive') : t('statusEnded')}
                       </Badge>
                       <Badge variant="outline">{meta.label}</Badge>
                       {session.isPublic ? (
                         <Badge variant="outline" className="gap-1">
                           <Globe className="h-3 w-3 text-primary" />
-                          公开
+                          {t('public')}
                         </Badge>
                       ) : (
                         <Badge variant="outline" className="gap-1 text-amber-600">
                           <Lock className="h-3 w-3" />
-                          私有
+                          {t('private')}
                         </Badge>
                       )}
                       {session.hasPassword ? (
                         <Badge variant="outline" className="gap-1">
                           <Lock className="h-3 w-3" />
-                          密码
+                          {t('password')}
                         </Badge>
                       ) : null}
                     </div>
@@ -476,15 +478,15 @@ export function AdminLivePage() {
                       <span className="font-mono">/live/{session.id}</span>
                       <span>{formatBytes(session.fileSizeBytes)}</span>
                       <span title={formatTime(session.createdAt)}>
-                        创建于 {formatRelativeTime(session.createdAt)}
+                        {t('createdAt', { time: formatRelativeTime(session.createdAt) })}
                       </span>
                       {session.endedAt ? (
                         <span title={formatTime(session.endedAt)}>
-                          结束于 {formatRelativeTime(session.endedAt)}
+                          {t('endedAt', { time: formatRelativeTime(session.endedAt) })}
                         </span>
                       ) : null}
                       {session.chatSizeBytes > 0 ? (
-                        <span>讨论归档 {formatBytes(session.chatSizeBytes)}</span>
+                        <span>{t('chatArchiveSize', { size: formatBytes(session.chatSizeBytes) })}</span>
                       ) : null}
                     </div>
                   </div>
@@ -502,7 +504,7 @@ export function AdminLivePage() {
                       ) : (
                         <Copy className="h-3.5 w-3.5" />
                       )}
-                      复制
+                      {tc('copy')}
                     </Button>
 
                     <Button
@@ -513,7 +515,7 @@ export function AdminLivePage() {
                     >
                       <Link href={`/live/${session.id}`}>
                         <ExternalLink className="h-3.5 w-3.5" />
-                        {session.status === 'active' ? '进入' : '查看'}
+                        {session.status === 'active' ? t('enter') : t('view')}
                       </Link>
                     </Button>
 
@@ -533,23 +535,23 @@ export function AdminLivePage() {
                             ) : (
                               <PowerOff className="h-3.5 w-3.5" />
                             )}
-                            结束
+                            {t('end')}
                           </Button>
                         </AlertDialogTrigger>
                         <AlertDialogContent>
                           <AlertDialogHeader>
-                            <AlertDialogTitle>结束协作房间？</AlertDialogTitle>
+                            <AlertDialogTitle>{t('endConfirmTitle')}</AlertDialogTitle>
                             <AlertDialogDescription>
-                              将保存当前内容、归档讨论消息并断开所有连接。
+                              {t('endConfirmDesc')}
                             </AlertDialogDescription>
                           </AlertDialogHeader>
                           <AlertDialogFooter>
-                            <AlertDialogCancel>取消</AlertDialogCancel>
+                            <AlertDialogCancel>{tc('cancel')}</AlertDialogCancel>
                             <AlertDialogAction
                               variant="destructive"
                               onClick={() => endMutation.mutate(session.id)}
                             >
-                              确认结束
+                              {t('confirmEnd')}
                             </AlertDialogAction>
                           </AlertDialogFooter>
                         </AlertDialogContent>
@@ -567,7 +569,7 @@ export function AdminLivePage() {
                           className="h-8 gap-1 px-2.5 text-xs"
                         >
                           <FileJson className="h-3.5 w-3.5" />
-                          讨论记录
+                          {t('chatLog')}
                         </Button>
                         <Button
                           type="button"
@@ -576,8 +578,8 @@ export function AdminLivePage() {
                           disabled={isBusy}
                           onClick={() => deleteChatMutation.mutate(session.id)}
                           data-testid={`delete-live-chat-${session.id}`}
-                          aria-label="删除讨论区归档"
-                          title="删除讨论区归档"
+                          aria-label={t('deleteChatArchive')}
+                          title={t('deleteChatArchive')}
                           className="h-8 w-8 text-muted-foreground hover:text-destructive"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -596,12 +598,12 @@ export function AdminLivePage() {
       <ResponsiveModal
         open={createOpen}
         onOpenChange={setCreateOpen}
-        title="新建 Live 协作房间"
+        title={t('createModalTitle')}
       >
         <Tabs value={createTab} onValueChange={(v) => setCreateTab(v as 'blank' | 'existing')}>
           <TabsList className="grid w-full grid-cols-2 mb-4">
-            <TabsTrigger value="blank">空白房间</TabsTrigger>
-            <TabsTrigger value="existing">从已有文件发起</TabsTrigger>
+            <TabsTrigger value="blank">{t('tabBlank')}</TabsTrigger>
+            <TabsTrigger value="existing">{t('tabExisting')}</TabsTrigger>
           </TabsList>
 
           <TabsContent value="blank" className="space-y-4 mt-0">
@@ -631,7 +633,7 @@ export function AdminLivePage() {
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="blank-live-filename">文件名</Label>
+              <Label htmlFor="blank-live-filename">{t('filename')}</Label>
               <Input
                 id="blank-live-filename"
                 value={blankFilename}
@@ -641,30 +643,30 @@ export function AdminLivePage() {
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="blank-live-password">加入密码（可选）</Label>
+              <Label htmlFor="blank-live-password">{t('joinPasswordLabel')}</Label>
               <Input
                 id="blank-live-password"
                 type="password"
                 value={blankPassword}
                 onChange={(e) => setBlankPassword(e.target.value)}
-                placeholder="留空免密加入"
+                placeholder={t('joinPasswordPlaceholder')}
               />
             </div>
 
             <label className="flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2 text-xs">
-              <span>公开可协作（取消则仅管理员可进入）</span>
+              <span>{t('publicSwitch')}</span>
               <Switch checked={blankPublic} onCheckedChange={setBlankPublic} />
             </label>
 
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setCreateOpen(false)}>
-                取消
+                {tc('cancel')}
               </Button>
               <Button
                 disabled={createBlankMutation.isPending}
                 onClick={() => createBlankMutation.mutate()}
               >
-                {createBlankMutation.isPending ? '创建中...' : '创建并进入'}
+                {createBlankMutation.isPending ? t('creating') : t('createAndEnter')}
               </Button>
             </div>
           </TabsContent>
@@ -673,15 +675,15 @@ export function AdminLivePage() {
             <Input
               value={existingSearch}
               onChange={(e) => setExistingSearch(e.target.value)}
-              placeholder="搜索 .md / .excalidraw / .drawio 文件..."
+              placeholder={t('existingSearchPlaceholder')}
               className="h-8 text-xs"
             />
             <div className="max-h-60 space-y-1.5 overflow-y-auto">
               {existingFilesQuery.isLoading ? (
-                <div className="py-6 text-center text-xs text-muted-foreground">加载中...</div>
+                <div className="py-6 text-center text-xs text-muted-foreground">{tc('loading')}</div>
               ) : existingCandidateFiles.length === 0 ? (
                 <div className="py-6 text-center text-xs text-muted-foreground">
-                  未找到支持的协作文件
+                  {t('noSupportedFiles')}
                 </div>
               ) : (
                 existingCandidateFiles.map((f) => (
@@ -697,7 +699,7 @@ export function AdminLivePage() {
                     </div>
                     {f.activeLiveId ? (
                       <Button asChild size="sm" variant="secondary" className="h-7 shrink-0 text-xs">
-                        <Link href={`/live/${f.activeLiveId}`}>进入现有</Link>
+                        <Link href={`/live/${f.activeLiveId}`}>{t('enterExisting')}</Link>
                       </Button>
                     ) : (
                       <Button
@@ -713,7 +715,7 @@ export function AdminLivePage() {
                         className="h-7 shrink-0 gap-1 text-xs"
                       >
                         <Activity className="h-3 w-3" />
-                        发起
+                        {t('start')}
                       </Button>
                     )}
                   </div>
@@ -728,7 +730,7 @@ export function AdminLivePage() {
       <ResponsiveModal
         open={Boolean(chatPreviewId)}
         onOpenChange={(open) => !open && setChatPreviewId(null)}
-        title={`讨论记录 /live/${chatPreviewId ?? ''}`}
+        title={t('chatPreviewTitle', { id: chatPreviewId ?? '' })}
         footer={
           chatPreviewId ? (
             <Button asChild variant="outline" size="sm" className="gap-1.5">
@@ -737,7 +739,7 @@ export function AdminLivePage() {
                 download={`live-chat-${chatPreviewId}.jsonl`}
               >
                 <Download className="h-3.5 w-3.5" />
-                下载 .jsonl
+                {t('downloadJsonl')}
               </a>
             </Button>
           ) : null
@@ -747,10 +749,10 @@ export function AdminLivePage() {
           {chatLoading ? (
             <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
-              加载讨论记录...
+              {t('loadingChat')}
             </div>
           ) : chatMessages.length === 0 ? (
-            <div className="py-8 text-center text-xs text-muted-foreground">无讨论记录</div>
+            <div className="py-8 text-center text-xs text-muted-foreground">{t('noChat')}</div>
           ) : (
             chatMessages.map((m) => (
               <div key={m.id} className="rounded-lg border bg-muted/30 p-2.5 text-xs space-y-1">
@@ -759,7 +761,7 @@ export function AdminLivePage() {
                     <span className="font-semibold text-foreground">{m.senderName}</span>
                     {m.isAdmin ? (
                       <Badge variant="default" className="h-4 px-1 text-[10px]">
-                        管理员
+                        {t('admin')}
                       </Badge>
                     ) : null}
                   </div>

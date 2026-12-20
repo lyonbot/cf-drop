@@ -1,0 +1,40 @@
+import { defineMessages } from '../define';
+
+export const t = defineMessages({
+  en: {
+    title: 'Admin sign-in',
+    passwordLabel: 'Password',
+    passwordPlaceholder: 'Enter the admin password',
+    passwordRequired: 'Please enter the admin password',
+    loginFailed: 'Sign-in failed ({status})',
+    loginSuccess: 'Signed in as admin',
+    hidePassword: 'Hide password',
+    showPassword: 'Show password',
+    verifying: 'Checking…',
+    submit: 'Sign in',
+  },
+  zh: {
+    title: '管理员登录',
+    passwordLabel: '密码',
+    passwordPlaceholder: '输入管理员密码',
+    passwordRequired: '请输入管理员密码',
+    loginFailed: '登录失败 ({status})',
+    loginSuccess: '管理员登录成功',
+    hidePassword: '隐藏密码',
+    showPassword: '显示密码',
+    verifying: '验证中...',
+    submit: '登录',
+  },
+  ja: {
+    title: '管理者ログイン',
+    passwordLabel: 'パスワード',
+    passwordPlaceholder: '管理者パスワードを入力',
+    passwordRequired: '管理者パスワードを入力してください',
+    loginFailed: 'ログインできませんでした（{status}）',
+    loginSuccess: '管理者としてログインしました',
+    hidePassword: 'パスワードを隠す',
+    showPassword: 'パスワードを表示',
+    verifying: '確認中…',
+    submit: 'ログイン',
+  },
+});

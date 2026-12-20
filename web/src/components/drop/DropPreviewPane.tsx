@@ -37,6 +37,8 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { tc } from '@/i18n/messages/common';
+import { t } from '@/i18n/messages/drop';
 import { api } from '@/lib/api';
 import { formatBytes, formatTime } from '@/lib/format';
 
@@ -156,7 +158,7 @@ export function DropPreviewPane({
         param: { id: record.id },
         query: { path: file.relativePath },
       });
-      if (!res.ok) throw new Error('加载文件内容失败');
+      if (!res.ok) throw new Error(t('loadContentFailed'));
       return res.text();
     },
   });
@@ -224,7 +226,7 @@ export function DropPreviewPane({
   async function handleCopy(key: string, value: string, label: string) {
     const ok = await copyText(value);
     if (!ok) {
-      toast.error('复制失败');
+      toast.error(tc('copyFailed'));
       return;
     }
     setCopiedKey(key);
@@ -265,7 +267,7 @@ export function DropPreviewPane({
                 className="lg:hidden -ml-2 h-8 px-2 gap-1"
               >
                 <ArrowLeft className="h-4 w-4" />
-                列表
+                {t('list')}
               </Button>
             ) : null}
 
@@ -277,18 +279,18 @@ export function DropPreviewPane({
               type="button"
               disabled={togglingPublic}
               onClick={() => onTogglePublic(!record.isPublic)}
-              title="点击切换公开/私有状态"
+              title={t('togglePublicHint')}
               className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium hover:bg-muted transition-colors"
             >
               {record.isPublic ? (
                 <>
                   <Globe className="h-3 w-3 text-primary" />
-                  <span>公开</span>
+                  <span>{t('public')}</span>
                 </>
               ) : (
                 <>
                   <Lock className="h-3 w-3 text-amber-500" />
-                  <span>私有</span>
+                  <span>{t('private')}</span>
                 </>
               )}
             </button>
@@ -308,12 +310,12 @@ export function DropPreviewPane({
                     {viewMode === 'rendered' ? (
                       <>
                         <Code className="h-3.5 w-3.5" />
-                        源码
+                        {t('source')}
                       </>
                     ) : (
                       <>
                         <Eye className="h-3.5 w-3.5" />
-                        预览
+                        {t('preview')}
                       </>
                     )}
                   </Button>
@@ -329,7 +331,7 @@ export function DropPreviewPane({
                     className="h-7 gap-1 px-2.5 text-xs"
                   >
                     <Pencil className="h-3.5 w-3.5" />
-                    编辑
+                    {tc('edit')}
                   </Button>
                 ) : null}
 
@@ -337,7 +339,7 @@ export function DropPreviewPane({
                   <Button asChild variant="secondary" size="sm" className="h-7 gap-1 px-2.5 text-xs">
                     <Link href={`/live/${file.activeLiveId}`}>
                       <Activity className="h-3.5 w-3.5 text-emerald-500" />
-                      进入 Live
+                      {t('openLive')}
                     </Link>
                   </Button>
                 ) : inferredEditor ? (
@@ -350,7 +352,7 @@ export function DropPreviewPane({
                     className="h-7 gap-1 px-2.5 text-xs"
                   >
                     <Activity className="h-3.5 w-3.5" />
-                    发起 Live
+                    {t('startLive')}
                   </Button>
                 ) : null}
 
@@ -358,7 +360,7 @@ export function DropPreviewPane({
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => handleCopy('link', shareUrl, '文件链接已复制')}
+                  onClick={() => handleCopy('link', shareUrl, t('fileLinkCopied'))}
                   className="h-7 gap-1 px-2.5 text-xs"
                 >
                   {copiedKey === 'link' ? (
@@ -366,7 +368,7 @@ export function DropPreviewPane({
                   ) : (
                     <Copy className="h-3.5 w-3.5" />
                   )}
-                  复制链接
+                  {t('copyLink')}
                 </Button>
 
                 <Button
@@ -377,7 +379,7 @@ export function DropPreviewPane({
                 >
                   <a href={downloadUrl} download={file.relativePath.split('/').pop()}>
                     <Download className="h-3.5 w-3.5" />
-                    下载
+                    {tc('download')}
                   </a>
                 </Button>
 
@@ -389,7 +391,7 @@ export function DropPreviewPane({
                 >
                   <a href={openUrl} target="_blank" rel="noreferrer">
                     <ExternalLink className="h-3.5 w-3.5" />
-                    打开
+                    {t('open')}
                   </a>
                 </Button>
               </>
@@ -401,7 +403,7 @@ export function DropPreviewPane({
               size="sm"
               onClick={onDownloadTarball}
               className="h-7 gap-1 px-2 text-xs"
-              title="打包下载整批 (.tar)"
+              title={t('downloadTarball')}
             >
               <FolderArchive className="h-3.5 w-3.5" />
               .tar
@@ -413,8 +415,8 @@ export function DropPreviewPane({
               size="sm"
               data-testid={`delete-record-${record.slug}`}
               onClick={onRequestDelete}
-              aria-label="删除记录"
-              title="删除记录"
+              aria-label={t('deleteRecord')}
+              title={t('deleteRecord')}
               className="h-7 px-2 text-muted-foreground hover:text-destructive"
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -429,13 +431,13 @@ export function DropPreviewPane({
           <span>{formatTime(record.createdAt)}</span>
           <button
             type="button"
-            onClick={() => handleCopy('slug', record.slug, 'ID 已复制')}
+            onClick={() => handleCopy('slug', record.slug, t('idCopied'))}
             className="font-mono hover:text-foreground"
-            title="点击复制 ID"
+            title={t('copyIdHint')}
           >
             /f/{record.slug}
           </button>
-          {record.isAnon ? <Badge variant="outline" className="h-5 text-[10px]">匿名</Badge> : null}
+          {record.isAnon ? <Badge variant="outline" className="h-5 text-[10px]">{t('anonymous')}</Badge> : null}
 
           {editingNote ? (
             <div className="flex items-center gap-1.5 flex-1 min-w-[200px]">
@@ -450,7 +452,7 @@ export function DropPreviewPane({
                   }
                 }}
                 disabled={savingNote}
-                placeholder="输入备注..."
+                placeholder={t('notePlaceholder')}
                 className="h-6 text-xs"
                 autoFocus
               />
@@ -462,7 +464,7 @@ export function DropPreviewPane({
                 onClick={() => void saveNote()}
                 className="h-6 px-2 text-[11px]"
               >
-                保存
+                {tc('save')}
               </Button>
             </div>
           ) : (
@@ -473,7 +475,7 @@ export function DropPreviewPane({
             >
               <Pencil className="h-3 w-3" />
               <span className="truncate max-w-[240px]">
-                {record.note ? record.note : '添加备注'}
+                {record.note ? record.note : t('addNote')}
               </span>
             </button>
           )}
@@ -484,31 +486,31 @@ export function DropPreviewPane({
       <div className="flex-1 min-h-0 overflow-auto relative">
         {!file ? (
           <div className="flex h-full items-center justify-center p-8 text-sm text-muted-foreground">
-            此批次暂无可用文件
+            {t('noFiles')}
           </div>
         ) : waitForPrivateTicket ? (
           <div className="flex h-full items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
-            正在准备预览...
+            {t('preparingPreview')}
           </div>
         ) : previewKind === 'markdown' && viewMode === 'rendered' ? (
           textContentQuery.isLoading ? (
             <div className="flex h-full items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
-              加载 Markdown...
+              {t('loadingMarkdown')}
             </div>
           ) : textContentQuery.isError ? (
             <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
-              <p>加载预览失败</p>
+              <p>{t('loadPreviewFailed')}</p>
               <Button variant="outline" size="sm" onClick={() => textContentQuery.refetch()}>
-                重试
+                {tc('retry')}
               </Button>
             </div>
           ) : (
             <div className="mx-auto max-w-4xl p-6">
               <Suspense
                 fallback={
-                  <div className="text-xs text-muted-foreground">正在渲染...</div>
+                  <div className="text-xs text-muted-foreground">{t('rendering')}</div>
                 }
               >
                 <MarkdownViewer
@@ -522,18 +524,18 @@ export function DropPreviewPane({
           textContentQuery.isLoading ? (
             <div className="flex h-full items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
-              加载预览...
+              {t('loadingPreview')}
             </div>
           ) : textContentQuery.isError ? (
             <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
-              <p>加载预览失败</p>
+              <p>{t('loadPreviewFailed')}</p>
               <Button variant="outline" size="sm" onClick={() => textContentQuery.refetch()}>
-                重试
+                {tc('retry')}
               </Button>
             </div>
           ) : (
             <Suspense
-              fallback={<div className="p-4 text-xs text-muted-foreground">正在渲染...</div>}
+              fallback={<div className="p-4 text-xs text-muted-foreground">{t('rendering')}</div>}
             >
               {previewKind === 'excalidraw' ? (
                 <ExcalidrawPreview content={textContentQuery.data ?? ''} />
@@ -547,13 +549,13 @@ export function DropPreviewPane({
           textContentQuery.isLoading ? (
             <div className="flex h-full items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
-              加载文件内容...
+              {t('loadingContent')}
             </div>
           ) : textContentQuery.isError ? (
             <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
-              <p>加载失败</p>
+              <p>{t('loadFailed')}</p>
               <Button variant="outline" size="sm" onClick={() => textContentQuery.refetch()}>
-                重试
+                {tc('retry')}
               </Button>
             </div>
           ) : (
@@ -563,7 +565,7 @@ export function DropPreviewPane({
                 variant="outline"
                 size="sm"
                 onClick={() =>
-                  handleCopy('content', textContentQuery.data ?? '', '文件内容已复制')
+                  handleCopy('content', textContentQuery.data ?? '', t('fileContentCopied'))
                 }
                 className="absolute right-4 top-3 z-10 h-7 gap-1 px-2 text-xs"
               >
@@ -572,7 +574,7 @@ export function DropPreviewPane({
                 ) : (
                   <Copy className="h-3 w-3" />
                 )}
-                复制内容
+                {t('copyContent')}
               </Button>
               <pre className="min-h-full p-4 pr-24 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
                 {textContentQuery.data ?? ''}
@@ -628,7 +630,7 @@ export function DropPreviewPane({
                 {formatBytes(file.sizeBytes)} · {file.mimeType || 'application/octet-stream'}
               </p>
               {textTooLarge ? (
-                <p className="text-xs text-muted-foreground">文件超过 2 MB，不提供在线预览</p>
+                <p className="text-xs text-muted-foreground">{t('tooLargeToPreview')}</p>
               ) : null}
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2">
@@ -639,14 +641,14 @@ export function DropPreviewPane({
                   data-testid="preview-binary-download"
                 >
                   <Download className="h-4 w-4" />
-                  下载文件
+                  {t('downloadFile')}
                 </a>
               </Button>
               {file.activeLiveId ? (
                 <Button asChild variant="outline" size="default" className="gap-2">
                   <Link href={`/live/${file.activeLiveId}`}>
                     <Activity className="h-4 w-4 text-emerald-500" />
-                    进入 Live 协作
+                    {t('openLiveCollab')}
                   </Link>
                 </Button>
               ) : inferredEditor ? (
@@ -658,7 +660,7 @@ export function DropPreviewPane({
                   className="gap-2"
                 >
                   <Activity className="h-4 w-4" />
-                  在 Live 中编辑
+                  {t('editInLive')}
                 </Button>
               ) : null}
             </div>

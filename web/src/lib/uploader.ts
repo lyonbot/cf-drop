@@ -1,6 +1,7 @@
 import { ADMIN_CSRF_HEADER, ADMIN_CSRF_VALUE } from '@shared/schemas';
 import { api } from '@/lib/api';
 import type { StagedFileItem } from '@/lib/file-entry';
+import { t } from '@/i18n/messages/upload';
 
 export const CHUNK_SIZE_BYTES = 10 * 1024 * 1024; // 10MB per PRD §5.1.2
 
@@ -48,7 +49,7 @@ export async function uploadStagedFiles(opts: {
     loadedBytes: 0,
     totalBytes,
     percent: 0,
-    currentLabel: '正在初始化分片上传...',
+    currentLabel: t('initMultipart'),
   });
 
   const initRes = await api.upload.init.$post({
@@ -65,7 +66,7 @@ export async function uploadStagedFiles(opts: {
 
   if (!initRes.ok) {
     const errBody = (await initRes.json().catch(() => ({}))) as { error?: string };
-    throw new Error(errBody.error || `初始化上传失败 (${initRes.status})`);
+    throw new Error(errBody.error || t('initFailed', { status: initRes.status }));
   }
 
   const initData = await initRes.json();
@@ -140,7 +141,7 @@ export async function uploadStagedFiles(opts: {
 
           if (!partRes.ok) {
             const errJson = (await partRes.json().catch(() => ({}))) as { error?: string };
-            throw new Error(errJson.error || `分片 ${partNumber} 上传失败 (${partRes.status})`);
+            throw new Error(errJson.error || t('partFailed', { part: partNumber, status: partRes.status }));
           }
 
           const partData = (await partRes.json()) as { partNumber: number; etag: string };
@@ -152,7 +153,11 @@ export async function uploadStagedFiles(opts: {
             loadedBytes: uploadedBytes,
             totalBytes,
             percent: pct,
-            currentLabel: `上传中: ${remoteFile.relativePath} (${partNumber}/${totalParts})`,
+            currentLabel: t('uploadingPart', {
+              path: remoteFile.relativePath,
+              part: partNumber,
+              total: totalParts,
+            }),
           });
         }
       });
@@ -165,7 +170,7 @@ export async function uploadStagedFiles(opts: {
       loadedBytes: totalBytes,
       totalBytes,
       percent: 99,
-      currentLabel: '正在合并分片并校验 R2 落盘...',
+      currentLabel: t('finalizing'),
     });
 
     const completeRes = await api.upload.complete.$post({
@@ -178,7 +183,7 @@ export async function uploadStagedFiles(opts: {
 
     if (!completeRes.ok) {
       const errJson = (await completeRes.json().catch(() => ({}))) as { error?: string };
-      throw new Error(errJson.error || `完成上传失败 (${completeRes.status})`);
+      throw new Error(errJson.error || t('completeFailed', { status: completeRes.status }));
     }
 
     const completeData = await completeRes.json();
@@ -186,7 +191,7 @@ export async function uploadStagedFiles(opts: {
       loadedBytes: totalBytes,
       totalBytes,
       percent: 100,
-      currentLabel: '上传完成',
+      currentLabel: t('uploadDone'),
     });
 
     return {
@@ -226,7 +231,7 @@ export async function uploadTextNote(opts: {
   });
   if (!res.ok) {
     const errJson = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(errJson.error || `文本保存失败 (${res.status})`);
+    throw new Error(errJson.error || t('textSaveFailed', { status: res.status }));
   }
   const data = await res.json();
   return {

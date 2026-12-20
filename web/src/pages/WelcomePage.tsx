@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { t } from '@/i18n/messages/shell';
 import { api } from '@/lib/api';
 import { formatBytes } from '@/lib/format';
 import type { PendingSharePayload } from '@/lib/share-store';
@@ -45,13 +46,13 @@ export function WelcomePage({
       });
       if (!res.ok) {
         const err = (await res.json().catch(() => ({}))) as { error?: string };
-        toast.error(err.error || '创建管道失败');
+        toast.error(err.error || t('createPipeFailed'));
         return;
       }
       const data = await res.json();
       navigate(`/pipe/${encodeURIComponent(data.id)}`);
     } catch {
-      toast.error('网络请求失败，请重试');
+      toast.error(t('requestFailed'));
     } finally {
       setSubmittingPipe(false);
     }
@@ -65,16 +66,16 @@ export function WelcomePage({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle className="flex items-center gap-2 text-sm">
                 <FileText className="h-4 w-4 text-primary" />
-                已捕获分享内容
+                {t('sharedContentCaptured')}
               </CardTitle>
               <div className="flex items-center gap-2">
                 {!showAnonDrop ? (
                   <Button size="sm" onClick={onOpenLogin}>
-                    登录并继续上传
+                    {t('loginToContinue')}
                   </Button>
                 ) : null}
                 <Button variant="ghost" size="sm" onClick={onClearShare}>
-                  清除
+                  {t('clear')}
                 </Button>
               </div>
             </div>
@@ -127,7 +128,7 @@ export function WelcomePage({
                     <CardTitle className="text-base">HTTP Pipe</CardTitle>
                   </div>
                   <Badge variant="secondary" className="text-xs">
-                    匿名开放
+                    {t('anonymousOpen')}
                   </Badge>
                 </div>
               </CardHeader>
@@ -137,7 +138,7 @@ export function WelcomePage({
                     value={pipeName}
                     onChange={(e) => setPipeName(e.target.value)}
                     disabled={submittingPipe}
-                    placeholder="输入管道名称（留空自动生成）"
+                    placeholder={t('pipeNamePlaceholder')}
                     className="font-mono text-sm"
                     data-testid="anon-pipe-name-input"
                   />
@@ -151,7 +152,7 @@ export function WelcomePage({
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
                       <>
-                        进入
+                        {t('enter')}
                         <ArrowRight className="h-4 w-4" />
                       </>
                     )}
@@ -168,15 +169,15 @@ export function WelcomePage({
               <div className="mb-1 flex h-11 w-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
                 <Lock className="h-5 w-5" />
               </div>
-              <CardTitle className="text-lg">私有实例</CardTitle>
+              <CardTitle className="text-lg">{t('privateInstance')}</CardTitle>
               <CardDescription>
-                当前未开放匿名投递或管道，持有链接（/f/:id、/pipe/:id、/live/:id）可直接访问。
+                {t('privateInstanceDesc')}
               </CardDescription>
             </CardHeader>
             <CardContent className="px-6 pt-1">
               <Button variant="outline" size="sm" onClick={onOpenLogin} className="gap-1.5">
                 <Lock className="h-3.5 w-3.5" />
-                管理员登录
+                {t('adminLogin')}
               </Button>
             </CardContent>
           </Card>

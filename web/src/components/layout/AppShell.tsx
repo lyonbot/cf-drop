@@ -17,6 +17,7 @@ import { Link, useLocation } from 'wouter';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { t } from '@/i18n/messages/shell';
 import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
@@ -27,11 +28,11 @@ interface NavItem {
 }
 
 const ADMIN_NAV: NavItem[] = [
-  { href: '/admin', label: '概览与投递', icon: LayoutDashboard },
-  { href: '/admin/drops', label: '文件与笔记', icon: FolderKanban },
+  { href: '/admin', label: t('navOverview'), icon: LayoutDashboard },
+  { href: '/admin/drops', label: t('navDrops'), icon: FolderKanban },
   { href: '/admin/pipes', label: 'HTTP Pipes', icon: Radio },
-  { href: '/admin/live', label: 'Live 协作', icon: Activity },
-  { href: '/admin/settings', label: '系统配置', icon: Settings },
+  { href: '/admin/live', label: t('navLive'), icon: Activity },
+  { href: '/admin/settings', label: t('navSettings'), icon: Settings },
 ];
 
 interface AppShellProps {
@@ -77,8 +78,8 @@ export function AppShell({ children, authenticated, onOpenLogin, onLogout }: App
                 variant="ghost"
                 size="icon"
                 onClick={toggleTheme}
-                aria-label="切换主题"
-                title={resolvedTheme === 'dark' ? '切换浅色模式' : '切换深色模式'}
+                aria-label={t('toggleTheme')}
+                title={resolvedTheme === 'dark' ? t('switchToLight') : t('switchToDark')}
               >
                 {resolvedTheme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
               </Button>
@@ -92,7 +93,7 @@ export function AppShell({ children, authenticated, onOpenLogin, onLogout }: App
                 className="hidden md:inline-flex gap-1.5 text-muted-foreground hover:text-foreground"
               >
                 <Lock className="h-3.5 w-3.5" />
-                <span>管理</span>
+                <span>{t('admin')}</span>
               </Button>
 
               <Button
@@ -101,11 +102,11 @@ export function AppShell({ children, authenticated, onOpenLogin, onLogout }: App
                 size="sm"
                 onClick={onOpenLogin}
                 data-testid="mobile-login-button"
-                aria-label="管理员登录"
+                aria-label={t('adminLogin')}
                 className="md:hidden gap-1 px-2 text-muted-foreground hover:text-foreground"
               >
                 <Lock className="h-3.5 w-3.5" />
-                <span className="text-xs">管理</span>
+                <span className="text-xs">{t('admin')}</span>
               </Button>
             </div>
           </div>
@@ -179,12 +180,12 @@ export function AppShell({ children, authenticated, onOpenLogin, onLogout }: App
             variant="ghost"
             size={isCompact ? 'icon' : 'sm'}
             onClick={toggleTheme}
-            aria-label="切换主题"
-            title={resolvedTheme === 'dark' ? '浅色模式' : '深色模式'}
+            aria-label={t('toggleTheme')}
+            title={resolvedTheme === 'dark' ? t('lightMode') : t('darkMode')}
             className={cn(!isCompact && 'flex-1 justify-start gap-2')}
           >
             {resolvedTheme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            {!isCompact ? <span>{resolvedTheme === 'dark' ? '浅色' : '深色'}</span> : null}
+            {!isCompact ? <span>{resolvedTheme === 'dark' ? t('light') : t('dark')}</span> : null}
           </Button>
 
           <Button
@@ -195,13 +196,13 @@ export function AppShell({ children, authenticated, onOpenLogin, onLogout }: App
               onNavigate?.();
               onLogout();
             }}
-            aria-label="退出登录"
-            title="退出登录"
+            aria-label={t('logoutLabel')}
+            title={t('logoutLabel')}
             data-testid="logout-button"
             className={cn('text-muted-foreground hover:text-destructive', !isCompact && 'gap-1.5')}
           >
             <LogOut className="h-4 w-4" />
-            {!isCompact ? <span>登出</span> : null}
+            {!isCompact ? <span>{t('logout')}</span> : null}
           </Button>
         </div>
       </div>
@@ -222,8 +223,8 @@ export function AppShell({ children, authenticated, onOpenLogin, onLogout }: App
         <button
           type="button"
           onClick={() => setCollapsed((v) => !v)}
-          aria-label={collapsed ? '展开侧边栏' : '收起侧边栏'}
-          title={collapsed ? '展开侧边栏' : '收起侧边栏'}
+          aria-label={collapsed ? t('expandSidebar') : t('collapseSidebar')}
+          title={collapsed ? t('expandSidebar') : t('collapseSidebar')}
           className="absolute -right-3 top-6 z-10 flex h-6 w-6 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-xs hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {collapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
@@ -242,7 +243,7 @@ export function AppShell({ children, authenticated, onOpenLogin, onLogout }: App
                 type="button"
                 variant="outline"
                 size="icon"
-                aria-label="打开导航菜单"
+                aria-label={t('openNavMenu')}
                 data-testid="mobile-menu-trigger"
               >
                 <Menu className="h-4 w-4" />
@@ -250,7 +251,7 @@ export function AppShell({ children, authenticated, onOpenLogin, onLogout }: App
             </SheetTrigger>
             <SheetContent side="left" className="w-72 p-0 gap-0" data-testid="mobile-sheet-nav">
               <SheetHeader className="sr-only">
-                <SheetTitle>导航菜单</SheetTitle>
+                <SheetTitle>{t('navMenu')}</SheetTitle>
               </SheetHeader>
               <div className="flex h-full flex-col p-4">
                 {navContent(false, () => setMobileOpen(false))}
@@ -267,7 +268,7 @@ export function AppShell({ children, authenticated, onOpenLogin, onLogout }: App
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <Button type="button" variant="ghost" size="icon" onClick={toggleTheme} aria-label="切换主题">
+          <Button type="button" variant="ghost" size="icon" onClick={toggleTheme} aria-label={t('toggleTheme')}>
             {resolvedTheme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </Button>
           <Button
@@ -277,7 +278,7 @@ export function AppShell({ children, authenticated, onOpenLogin, onLogout }: App
             onClick={onLogout}
             data-testid="mobile-logout-button"
           >
-            登出
+            {t('logout')}
           </Button>
         </div>
       </header>

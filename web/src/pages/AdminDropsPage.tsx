@@ -74,6 +74,8 @@ import { Switch } from '@/components/ui/switch';
 import { api } from '@/lib/api';
 import { formatBytes, formatRelativeTime, formatTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { t } from '@/i18n/messages/admin-drops';
+import { tc } from '@/i18n/messages/common';
 
 type FilterMode = 'all' | 'public' | 'private' | 'anon' | 'live';
 
@@ -102,7 +104,7 @@ async function copyClipboard(text: string, message: string) {
     await navigator.clipboard.writeText(text);
     toast.success(message);
   } catch {
-    toast.error('复制失败');
+    toast.error(tc('copyFailed'));
   }
 }
 
@@ -264,7 +266,7 @@ export function AdminDropsPage() {
         if (res.status === 409 && errData.existingLiveId) {
           return { liveId: errData.existingLiveId, existed: true };
         }
-        throw new Error(errData.error || '发起 Live 失败');
+        throw new Error(errData.error || t('liveStartFailed'));
       }
       return { liveId: (data as { liveId: string }).liveId, existed: false };
     },
@@ -273,11 +275,11 @@ export function AdminDropsPage() {
       setLivePassword('');
       queryClient.invalidateQueries({ queryKey: ['admin', 'records'] });
       queryClient.invalidateQueries({ queryKey: ['admin', 'live'] });
-      toast.success(data.existed ? '已进入现有协作房间' : '已创建 Live 协作房间');
+      toast.success(data.existed ? t('liveEntered') : t('liveCreated'));
       navigate(`/live/${data.liveId}`);
     },
     onError: (err) => {
-      toast.error((err as Error).message || '发起 Live 失败');
+      toast.error((err as Error).message || t('liveStartFailed'));
     },
   });
 
@@ -288,19 +290,19 @@ export function AdminDropsPage() {
         param: { id: input.id },
         json: { isPublic: input.isPublic, note: input.note },
       });
-      if (!res.ok) throw new Error('更新失败');
+      if (!res.ok) throw new Error(t('updateFailed'));
       return res.json();
     },
     onSuccess: (_data, vars) => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'records'] });
       if (vars.isPublic !== undefined) {
-        toast.success(vars.isPublic ? '已设为公开' : '已设为私有');
+        toast.success(vars.isPublic ? t('madePublic') : t('madePrivate'));
       } else {
-        toast.success('备注已保存');
+        toast.success(t('noteSaved'));
       }
     },
     onError: (err) => {
-      toast.error((err as Error).message || '更新失败');
+      toast.error((err as Error).message || t('updateFailed'));
     },
     onSettled: () => {
       setMutatingPublicId(null);
@@ -312,7 +314,7 @@ export function AdminDropsPage() {
       const res = await api.admin.records['batch-delete'].$post({
         json: { ids },
       });
-      if (!res.ok) throw new Error('删除失败');
+      if (!res.ok) throw new Error(t('deleteFailed'));
       return res.json();
     },
     onSuccess: (data, deletedIds) => {
@@ -324,10 +326,10 @@ export function AdminDropsPage() {
       }
       queryClient.invalidateQueries({ queryKey: ['admin', 'records'] });
       queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
-      toast.success(`已删除 ${data.deletedCount} 条记录，清理 ${data.deletedR2Keys} 个对象`);
+      toast.success(t('deleted', { records: data.deletedCount, objects: data.deletedR2Keys }));
     },
     onError: (err) => {
-      toast.error((err as Error).message || '删除失败');
+      toast.error((err as Error).message || t('deleteFailed'));
     },
   });
 
@@ -371,7 +373,7 @@ export function AdminDropsPage() {
       });
       if (!res.ok) {
         const err = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error || '生成下载链接失败');
+        throw new Error(err.error || t('tarballLinkFailed'));
       }
       const { ticket } = await res.json();
       const url = `/api/admin/records/tarball?ids=${encodeURIComponent(ids.join(','))}&ticket=${encodeURIComponent(ticket)}`;
@@ -382,9 +384,9 @@ export function AdminDropsPage() {
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      toast.success('已开始打包下载 (.tar)');
+      toast.success(t('tarballStarted'));
     } catch (err) {
-      toast.error((err as Error).message || '打包下载失败');
+      toast.error((err as Error).message || t('tarballFailed'));
     } finally {
       setDownloadingTarball(false);
     }
@@ -408,11 +410,11 @@ export function AdminDropsPage() {
       const res = await api.admin.records[':id']['access-ticket'].$post({
         param: { id: record.id },
       });
-      if (!res.ok) throw new Error('获取访问票据失败');
+      if (!res.ok) throw new Error(t('accessTicketFailed'));
       const { ticket } = await res.json();
       window.open(`${base}?ticket=${encodeURIComponent(ticket)}`, '_blank', 'noreferrer');
     } catch (err) {
-      toast.error((err as Error).message || '无法打开私有记录');
+      toast.error((err as Error).message || t('openPrivateFailed'));
     }
   }
 
@@ -428,11 +430,11 @@ export function AdminDropsPage() {
         const res = await api.admin.records[':id']['access-ticket'].$post({
           param: { id: record.id },
         });
-        if (!res.ok) throw new Error('获取下载票据失败');
+        if (!res.ok) throw new Error(t('downloadTicketFailed'));
         const { ticket } = await res.json();
         url += `&ticket=${encodeURIComponent(ticket)}`;
       } catch (err) {
-        toast.error((err as Error).message || '下载失败');
+        toast.error((err as Error).message || t('downloadFailed'));
         return;
       }
     }
@@ -598,7 +600,7 @@ export function AdminDropsPage() {
             {file.activeLiveId ? (
               <span
                 className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500"
-                title="Live 协作中"
+                title={t('liveActive')}
               />
             ) : null}
           </div>
@@ -625,7 +627,7 @@ export function AdminDropsPage() {
           <div className="border-b p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold tracking-tight">文件与笔记</h1>
+                <h1 className="text-base font-bold tracking-tight">{t('pageTitle')}</h1>
                 <Badge variant="secondary" className="tabular-nums text-[11px]">
                   {totalCount}
                 </Badge>
@@ -647,12 +649,12 @@ export function AdminDropsPage() {
                   <RefreshCw
                     className={cn('h-3 w-3', recordsQuery.isFetching && 'animate-spin')}
                   />
-                  刷新
+                  {tc('refresh')}
                 </Button>
                 <Button asChild size="sm" className="h-7 gap-1 px-2 text-xs">
                   <Link href="/admin">
                     <Plus className="h-3 w-3" />
-                    投递
+                    {t('newDrop')}
                   </Link>
                 </Button>
               </div>
@@ -664,14 +666,14 @@ export function AdminDropsPage() {
                 <Input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="搜索文件名、备注或 ID..."
+                  placeholder={t('searchPlaceholder')}
                   className="h-8 pl-8 pr-7 text-xs"
                   data-testid="drops-search-input"
                 />
                 {search ? (
                   <button
                     type="button"
-                    aria-label="清空搜索"
+                    aria-label={t('clearSearch')}
                     onClick={() => {
                       setSearch('');
                       setDebouncedSearch('');
@@ -691,8 +693,8 @@ export function AdminDropsPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="created_at">最新</SelectItem>
-                  <SelectItem value="size">体积</SelectItem>
+                  <SelectItem value="created_at">{t('sortNewest')}</SelectItem>
+                  <SelectItem value="size">{t('sortSize')}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -702,10 +704,10 @@ export function AdminDropsPage() {
               <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
                 {(
                   [
-                    ['all', '全部'],
-                    ['public', '公开'],
-                    ['private', '私有'],
-                    ['anon', '匿名'],
+                    ['all', t('filterAll')],
+                    ['public', t('filterPublic')],
+                    ['private', t('filterPrivate')],
+                    ['anon', t('filterAnon')],
                     ['live', 'Live'],
                   ] as const
                 ).map(([key, label]) => (
@@ -732,7 +734,7 @@ export function AdminDropsPage() {
                     onCheckedChange={toggleAll}
                     data-testid="select-all-records"
                   />
-                  <span>全选</span>
+                  <span>{t('selectAll')}</span>
                 </label>
               ) : null}
             </div>
@@ -748,14 +750,14 @@ export function AdminDropsPage() {
               </div>
             ) : recordsQuery.isError ? (
               <div className="flex flex-col items-center justify-center gap-2 py-12 px-4 text-center text-xs text-muted-foreground">
-                <p>加载记录失败</p>
+                <p>{t('loadFailed')}</p>
                 <Button variant="outline" size="sm" onClick={() => recordsQuery.refetch()}>
-                  重试
+                  {tc('retry')}
                 </Button>
               </div>
             ) : items.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-2 py-14 px-4 text-center text-xs text-muted-foreground">
-                <p>暂无匹配的投递记录</p>
+                <p>{t('empty')}</p>
                 {search || filterMode !== 'all' ? (
                   <Button
                     variant="outline"
@@ -766,7 +768,7 @@ export function AdminDropsPage() {
                       setFilterMode('all');
                     }}
                   >
-                    重置筛选
+                    {t('resetFilters')}
                   </Button>
                 ) : null}
               </div>
@@ -828,7 +830,7 @@ export function AdminDropsPage() {
                           <Checkbox
                             checked={isChecked}
                             data-testid={`select-record-${record.slug}`}
-                            aria-label={`选择 ${info.title}`}
+                            aria-label={t('selectItem', { title: info.title })}
                           />
                         </div>
 
@@ -836,7 +838,7 @@ export function AdminDropsPage() {
                         {isMulti ? (
                           <button
                             type="button"
-                            aria-label={isExpanded ? '收起文件树' : '展开文件树'}
+                            aria-label={isExpanded ? t('collapseTree') : t('expandTree')}
                             onClick={(e) => {
                               e.stopPropagation();
                               setExpandedRecords((prev) => ({
@@ -877,7 +879,7 @@ export function AdminDropsPage() {
                             {info.liveFile ? (
                               <span
                                 className="h-2 w-2 shrink-0 rounded-full bg-emerald-500"
-                                title="包含活跃 Live 房间"
+                                title={t('hasLive')}
                               />
                             ) : null}
                           </div>
@@ -888,7 +890,7 @@ export function AdminDropsPage() {
                             </span>
                             <span className="tabular-nums">{formatBytes(record.totalSize)}</span>
                             {record.isAnon ? (
-                              <span className="rounded bg-muted px-1 text-[10px]">匿名</span>
+                              <span className="rounded bg-muted px-1 text-[10px]">{t('anonBadge')}</span>
                             ) : null}
                             {record.note ? (
                               <span className="truncate max-w-[150px] text-muted-foreground/90">
@@ -907,15 +909,15 @@ export function AdminDropsPage() {
                             checked={record.isPublic}
                             disabled={mutatingPublicId === record.id}
                             data-testid={`toggle-public-${record.slug}`}
-                            aria-label={record.isPublic ? '公开访问' : '私有访问'}
-                            title={record.isPublic ? '公开（点击设为私有）' : '私有（点击设为公开）'}
+                            aria-label={record.isPublic ? t('publicAccess') : t('privateAccess')}
+                            title={record.isPublic ? t('publicHint') : t('privateHint')}
                             onCheckedChange={(val) =>
                               patchMutation.mutate({ id: record.id, isPublic: val })
                             }
                           />
                           <button
                             type="button"
-                            aria-label="更多操作"
+                            aria-label={t('moreActions')}
                             onClick={(e) => {
                               const rect = e.currentTarget.getBoundingClientRect();
                               openContextAt(rect.right - 180, rect.bottom + 4, record);
@@ -950,10 +952,10 @@ export function AdminDropsPage() {
                       {recordsQuery.isFetchingNextPage ? (
                         <>
                           <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                          加载中...
+                          {tc('loading')}
                         </>
                       ) : (
-                        '加载更多'
+                        t('loadMore')
                       )}
                     </Button>
                   </div>
@@ -968,7 +970,7 @@ export function AdminDropsPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs">
                   <Badge variant="secondary" className="tabular-nums">
-                    已选 {selectedIds.length}
+                    {t('selectedCount', { n: selectedIds.length })}
                   </Badge>
                   <span className="tabular-nums text-muted-foreground">
                     {formatBytes(selectedTotalSize)}
@@ -990,7 +992,7 @@ export function AdminDropsPage() {
                     ) : (
                       <FolderArchive className="h-3 w-3" />
                     )}
-                    打包 .tar
+                    {t('tarballShort')}
                   </Button>
 
                   <AlertDialog>
@@ -1003,24 +1005,24 @@ export function AdminDropsPage() {
                         className="h-7 gap-1 px-2 text-xs"
                       >
                         <Trash2 className="h-3 w-3" />
-                        删除
+                        {tc('delete')}
                       </Button>
                     </AlertDialogTrigger>
                     <AlertDialogContent>
                       <AlertDialogHeader>
-                        <AlertDialogTitle>确认批量删除？</AlertDialogTitle>
+                        <AlertDialogTitle>{t('batchDeleteTitle')}</AlertDialogTitle>
                         <AlertDialogDescription>
-                          将永久删除所选 {selectedIds.length} 条记录及其关联的 R2 文件与 Live 归档。
+                          {t('batchDeleteDesc', { n: selectedIds.length })}
                         </AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter>
-                        <AlertDialogCancel>取消</AlertDialogCancel>
+                        <AlertDialogCancel>{tc('cancel')}</AlertDialogCancel>
                         <AlertDialogAction
                           variant="destructive"
                           data-testid="confirm-batch-delete"
                           onClick={() => deleteMutation.mutate(selectedIds)}
                         >
-                          确认删除
+                          {t('confirmDelete')}
                         </AlertDialogAction>
                       </AlertDialogFooter>
                     </AlertDialogContent>
@@ -1030,7 +1032,7 @@ export function AdminDropsPage() {
                     type="button"
                     variant="ghost"
                     size="icon"
-                    aria-label="取消选择"
+                    aria-label={t('clearSelection')}
                     onClick={() => setSelectedIds([])}
                     className="h-7 w-7 text-muted-foreground"
                   >
@@ -1077,7 +1079,7 @@ export function AdminDropsPage() {
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center text-sm text-muted-foreground">
               <FileText className="h-10 w-10 opacity-30" />
-              <p>从左侧选择一条记录或文件以预览</p>
+              <p>{t('selectToPreview')}</p>
             </div>
           )}
         </section>
@@ -1101,7 +1103,7 @@ export function AdminDropsPage() {
                 className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs hover:bg-accent"
               >
                 <FileText className="h-3.5 w-3.5" />
-                预览文件
+                {t('previewFile')}
               </button>
               <button
                 type="button"
@@ -1113,13 +1115,13 @@ export function AdminDropsPage() {
                   const path = isSingle
                     ? `/f/${contextMenu.record.slug}`
                     : `/f/${contextMenu.record.slug}/${encodeDropFilePath(f.relativePath)}`;
-                  void copyClipboard(`${window.location.origin}${path}`, '文件链接已复制');
+                  void copyClipboard(`${window.location.origin}${path}`, t('fileLinkCopied'));
                   setContextMenu(null);
                 }}
                 className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs hover:bg-accent"
               >
                 <Copy className="h-3.5 w-3.5" />
-                复制直链
+                {t('copyDirectLink')}
               </button>
               <button
                 type="button"
@@ -1130,7 +1132,7 @@ export function AdminDropsPage() {
                 className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs hover:bg-accent"
               >
                 <Download className="h-3.5 w-3.5" />
-                下载文件
+                {t('downloadFile')}
               </button>
               <button
                 type="button"
@@ -1141,7 +1143,7 @@ export function AdminDropsPage() {
                 className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs hover:bg-accent"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
-                新窗口打开
+                {t('openInNewWindow')}
               </button>
               {(() => {
                 const f = contextMenu.file!;
@@ -1157,7 +1159,7 @@ export function AdminDropsPage() {
                       className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs hover:bg-accent"
                     >
                       <Activity className="h-3.5 w-3.5 text-emerald-500" />
-                      进入 Live
+                      {t('enterLive')}
                     </button>
                   );
                 }
@@ -1176,7 +1178,7 @@ export function AdminDropsPage() {
                       className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs hover:bg-accent"
                     >
                       <Activity className="h-3.5 w-3.5" />
-                      发起 Live
+                      {t('startLive')}
                     </button>
                   );
                 }
@@ -1190,14 +1192,14 @@ export function AdminDropsPage() {
                 onClick={() => {
                   void copyClipboard(
                     `${window.location.origin}/f/${contextMenu.record.slug}`,
-                    '分享链接已复制'
+                    t('shareLinkCopied')
                   );
                   setContextMenu(null);
                 }}
                 className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs hover:bg-accent"
               >
                 <Copy className="h-3.5 w-3.5" />
-                复制分享链接
+                {t('copyShareLink')}
               </button>
               <button
                 type="button"
@@ -1208,7 +1210,7 @@ export function AdminDropsPage() {
                 className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs hover:bg-accent"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
-                新窗口打开
+                {t('openInNewWindow')}
               </button>
               <button
                 type="button"
@@ -1224,12 +1226,12 @@ export function AdminDropsPage() {
                 {contextMenu.record.isPublic ? (
                   <>
                     <Lock className="h-3.5 w-3.5" />
-                    设为私有
+                    {t('makePrivate')}
                   </>
                 ) : (
                   <>
                     <Globe className="h-3.5 w-3.5" />
-                    设为公开
+                    {t('makePublic')}
                   </>
                 )}
               </button>
@@ -1243,7 +1245,7 @@ export function AdminDropsPage() {
                 className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs hover:bg-accent"
               >
                 <FileText className="h-3.5 w-3.5" />
-                编辑备注
+                {t('editNote')}
               </button>
               <button
                 type="button"
@@ -1254,7 +1256,7 @@ export function AdminDropsPage() {
                 className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs hover:bg-accent"
               >
                 <FolderArchive className="h-3.5 w-3.5" />
-                打包下载 (.tar)
+                {t('tarballDownload')}
               </button>
               <div className="my-1 h-px bg-border" />
               <button
@@ -1266,7 +1268,7 @@ export function AdminDropsPage() {
                 className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-destructive hover:bg-destructive/10"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                删除记录
+                {t('deleteRecord')}
               </button>
             </>
           )}
@@ -1282,20 +1284,20 @@ export function AdminDropsPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>确认删除记录？</AlertDialogTitle>
+            <AlertDialogTitle>{t('deleteTitle')}</AlertDialogTitle>
             <AlertDialogDescription>
-              将永久删除所选记录及其关联的 R2 文件与 Live 归档，操作不可恢复。
+              {t('deleteDesc')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogCancel>{tc('cancel')}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
                 if (pendingDeleteIds) deleteMutation.mutate(pendingDeleteIds);
               }}
             >
-              确认删除
+              {t('confirmDelete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1307,18 +1309,18 @@ export function AdminDropsPage() {
         onOpenChange={(open) => {
           if (!open) setEditingNoteTarget(null);
         }}
-        title="编辑备注"
+        title={t('editNote')}
       >
         {editingNoteTarget ? (
           <div className="space-y-4">
             <Input
               value={noteModalDraft}
               onChange={(e) => setNoteModalDraft(e.target.value)}
-              placeholder="输入备注..."
+              placeholder={t('notePlaceholder')}
             />
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setEditingNoteTarget(null)}>
-                取消
+                {tc('cancel')}
               </Button>
               <Button
                 disabled={patchMutation.isPending}
@@ -1330,7 +1332,7 @@ export function AdminDropsPage() {
                   setEditingNoteTarget(null);
                 }}
               >
-                保存
+                {tc('save')}
               </Button>
             </div>
           </div>
@@ -1346,13 +1348,13 @@ export function AdminDropsPage() {
             setLivePassword('');
           }
         }}
-        title="发起 Live 协作"
+        title={t('startLiveTitle')}
         description={liveTarget ? liveTarget.relativePath : undefined}
       >
         {liveTarget ? (
           <div className="space-y-4">
             <div className="space-y-1.5">
-              <Label>编辑器类型</Label>
+              <Label>{t('editorType')}</Label>
               <Select
                 value={liveTarget.editorType}
                 onValueChange={(val) =>
@@ -1366,26 +1368,26 @@ export function AdminDropsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="markdown">Markdown</SelectItem>
-                  <SelectItem value="excalidraw">Excalidraw 白板</SelectItem>
-                  <SelectItem value="drawio">draw.io 流程图</SelectItem>
+                  <SelectItem value="excalidraw">{t('editorExcalidraw')}</SelectItem>
+                  <SelectItem value="drawio">{t('editorDrawio')}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="live-room-password">加入密码（可选）</Label>
+              <Label htmlFor="live-room-password">{t('passwordLabel')}</Label>
               <Input
                 id="live-room-password"
                 type="password"
                 value={livePassword}
                 onChange={(e) => setLivePassword(e.target.value)}
-                placeholder="留空则持链接免密加入"
+                placeholder={t('passwordPlaceholder')}
               />
             </div>
 
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setLiveTarget(null)}>
-                取消
+                {tc('cancel')}
               </Button>
               <Button
                 disabled={startLiveMutation.isPending}
@@ -1397,7 +1399,7 @@ export function AdminDropsPage() {
                   })
                 }
               >
-                {startLiveMutation.isPending ? '创建中...' : '创建并进入'}
+                {startLiveMutation.isPending ? t('creating') : t('createAndEnter')}
               </Button>
             </div>
           </div>

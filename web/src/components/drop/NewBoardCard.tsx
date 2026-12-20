@@ -3,6 +3,7 @@ import { Loader2, PenTool, Workflow } from 'lucide-react';
 import { toast } from 'sonner';
 import { useLocation } from 'wouter';
 import type { EditorType } from '@shared/schemas';
+import { t } from '@/i18n/messages/drop';
 import { api } from '@/lib/api';
 import { DEFAULT_TEMPLATES } from '@/lib/live-templates';
 
@@ -12,8 +13,8 @@ const BOARD_OPTIONS: Array<{
   desc: string;
   Icon: typeof PenTool;
 }> = [
-  { type: 'excalidraw', title: 'Excalidraw 白板', desc: '手绘风白板，可多人同时绘制', Icon: PenTool },
-  { type: 'drawio', title: 'draw.io 流程图', desc: '专业流程图 / 架构图', Icon: Workflow },
+  { type: 'excalidraw', title: t('excalidrawTitle'), desc: t('excalidrawDesc'), Icon: PenTool },
+  { type: 'drawio', title: t('drawioTitle'), desc: t('drawioDesc'), Icon: Workflow },
 ];
 
 function timestampSuffix(): string {
@@ -36,7 +37,7 @@ export function NewBoardCard() {
       });
       if (!uploadRes.ok) {
         const err = (await uploadRes.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error || '创建画板失败');
+        throw new Error(err.error || t('createBoardFailed'));
       }
       const uploaded = await uploadRes.json();
       const liveRes = await api.admin.live.$post({
@@ -44,7 +45,7 @@ export function NewBoardCard() {
       });
       if (!liveRes.ok) {
         const err = (await liveRes.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error || '打开编辑器失败');
+        throw new Error(err.error || t('openEditorFailed'));
       }
       return (await liveRes.json()) as { liveId: string };
     },
@@ -54,12 +55,12 @@ export function NewBoardCard() {
       queryClient.invalidateQueries({ queryKey: ['admin', 'live'] });
       navigate(`/live/${data.liveId}`);
     },
-    onError: (err) => toast.error((err as Error).message || '创建失败'),
+    onError: (err) => toast.error((err as Error).message || t('createFailed')),
   });
 
   return (
     <div className="rounded-xl border bg-card p-3" data-testid="new-board-card">
-      <p className="mb-2 text-xs font-medium text-muted-foreground">新建画板</p>
+      <p className="mb-2 text-xs font-medium text-muted-foreground">{t('newBoard')}</p>
       <div className="grid gap-2 sm:grid-cols-2">
         {BOARD_OPTIONS.map(({ type, title, desc, Icon }) => {
           const pending = createMutation.isPending && createMutation.variables === type;

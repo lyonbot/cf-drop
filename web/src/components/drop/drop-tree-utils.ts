@@ -1,4 +1,5 @@
 import type { EditorType } from '@shared/schemas';
+import { t } from '@/i18n/messages/drop';
 
 export interface DropFileItem {
   id: string;
@@ -196,7 +197,7 @@ export function getRecordDisplayInfo(record: DropRecordItem) {
     const sameTopFolder =
       topFolder !== null && files.every((f) => f.relativePath.startsWith(`${topFolder}/`));
     if (isStaticSite) {
-      title = sameTopFolder ? `${topFolder}/ (站点)` : '静态站点';
+      title = sameTopFolder ? t('siteSuffix', { folder: topFolder }) : t('staticSite');
     } else if (sameTopFolder) {
       title = `${topFolder}/`;
     } else {

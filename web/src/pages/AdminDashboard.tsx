@@ -21,6 +21,8 @@ import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
 import { formatBytes, formatRelativeTime, formatTime } from '@/lib/format';
 import type { PendingSharePayload } from '@/lib/share-store';
+import { t } from '@/i18n/messages/admin-dashboard';
+import { tc } from '@/i18n/messages/common';
 
 interface AdminDashboardProps {
   pendingShare: PendingSharePayload | null;
@@ -59,10 +61,10 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
     try {
       await navigator.clipboard.writeText(url);
       setCopiedId(id);
-      toast.success('链接已复制');
+      toast.success(t('linkCopied'));
       setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1500);
     } catch {
-      toast.error('复制失败');
+      toast.error(tc('copyFailed'));
     }
   }
 
@@ -71,10 +73,10 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
       {/* Compact Clickable KPI Bar */}
       {statsQuery.isError ? (
         <div className="flex items-center justify-between rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-xs">
-          <span className="text-destructive">统计数据加载失败</span>
+          <span className="text-destructive">{t('statsLoadFailed')}</span>
           <Button variant="outline" size="sm" onClick={() => statsQuery.refetch()} className="h-7 gap-1">
             <RefreshCw className="h-3 w-3" />
-            重试
+            {tc('retry')}
           </Button>
         </div>
       ) : (
@@ -84,7 +86,7 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
             className="flex items-center justify-between rounded-xl border bg-card px-3.5 py-2.5 transition-colors hover:bg-muted/40"
           >
             <div className="min-w-0">
-              <p className="text-[11px] text-muted-foreground">R2 存储</p>
+              <p className="text-[11px] text-muted-foreground">{t('statStorage')}</p>
               <p className="text-base font-bold tabular-nums truncate" data-testid="stat-total-bytes">
                 {stats ? formatBytes(stats.totalBytes) : '—'}
               </p>
@@ -97,7 +99,7 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
             className="flex items-center justify-between rounded-xl border bg-card px-3.5 py-2.5 transition-colors hover:bg-muted/40"
           >
             <div className="min-w-0">
-              <p className="text-[11px] text-muted-foreground">文件与笔记</p>
+              <p className="text-[11px] text-muted-foreground">{t('statRecords')}</p>
               <p className="text-base font-bold tabular-nums truncate" data-testid="stat-active-records">
                 {stats ? stats.activeRecordsCount : '—'}
               </p>
@@ -110,7 +112,7 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
             className="flex items-center justify-between rounded-xl border bg-card px-3.5 py-2.5 transition-colors hover:bg-muted/40"
           >
             <div className="min-w-0">
-              <p className="text-[11px] text-muted-foreground">活跃管道</p>
+              <p className="text-[11px] text-muted-foreground">{t('statPipes')}</p>
               <p className="text-base font-bold tabular-nums truncate">
                 {stats ? stats.activePipesCount : '—'}
               </p>
@@ -123,7 +125,7 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
             className="flex items-center justify-between rounded-xl border bg-card px-3.5 py-2.5 transition-colors hover:bg-muted/40"
           >
             <div className="min-w-0">
-              <p className="text-[11px] text-muted-foreground">活跃协作</p>
+              <p className="text-[11px] text-muted-foreground">{t('statLives')}</p>
               <p className="text-base font-bold tabular-nums truncate">
                 {stats ? stats.activeLivesCount : '—'}
               </p>
@@ -141,12 +143,12 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
           <div className="flex items-center gap-2 min-w-0">
             <FileText className="h-4 w-4 shrink-0 text-primary" />
             <span className="font-medium truncate">
-              已填入系统分享内容
-              {pendingShare.files.length > 0 ? ` (${pendingShare.files.length} 个文件)` : ''}
+              {t('shareFilled')}
+              {pendingShare.files.length > 0 ? t('shareFiles', { n: pendingShare.files.length }) : ''}
             </span>
           </div>
           <Button variant="ghost" size="sm" onClick={onClearShare} className="h-7 px-2 text-xs">
-            清除
+            {t('clear')}
           </Button>
         </div>
       ) : null}
@@ -166,12 +168,12 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
       {recentItems.length > 0 ? (
         <div className="rounded-xl border bg-card">
           <div className="flex items-center justify-between border-b px-4 py-2.5">
-            <span className="text-xs font-medium text-muted-foreground">最近投递</span>
+            <span className="text-xs font-medium text-muted-foreground">{t('recentDrops')}</span>
             <Link
               href="/admin/drops"
               className="flex items-center gap-1 text-xs font-medium text-primary hover:underline"
             >
-              全部文件
+              {t('allFiles')}
               <ArrowRight className="h-3 w-3" />
             </Link>
           </div>
@@ -190,7 +192,7 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
                     <span className="font-medium truncate">{title}</span>
                     {item.files.length > 1 ? (
                       <Badge variant="secondary" className="h-5 px-1.5 text-[10px]">
-                        {item.files.length} 文件
+                        {t('fileCount', { n: item.files.length })}
                       </Badge>
                     ) : null}
                     <span
@@ -208,7 +210,7 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
                       type="button"
                       variant="ghost"
                       size="icon"
-                      aria-label="复制链接"
+                      aria-label={t('copyLink')}
                       onClick={() => copyUrl(item.id, item.slug)}
                       className="h-7 w-7"
                     >
@@ -218,7 +220,7 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
                         <Copy className="h-3.5 w-3.5" />
                       )}
                     </Button>
-                    <Button asChild variant="ghost" size="icon" aria-label="打开" className="h-7 w-7">
+                    <Button asChild variant="ghost" size="icon" aria-label={t('open')} className="h-7 w-7">
                       <a href={`/f/${item.slug}`} target="_blank" rel="noreferrer">
                         <ExternalLink className="h-3.5 w-3.5" />
                       </a>

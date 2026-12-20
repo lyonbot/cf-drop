@@ -1,48 +1,61 @@
 # cf-drop
 
-基于 Cloudflare（Workers + Durable Objects + D1 + R2）的**个人私有数据中转与协作平台**：分享文件和笔记、用 HTTP 做实时字节流管道、和别人一起实时编辑 Markdown / 白板 / 流程图。全部跑在边缘，无需自建服务器。
+**English** | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
-## 功能与亮点
+A **personal, private data relay and collaboration platform** built on Cloudflare (Workers + Durable Objects + D1 + R2). Share files and notes, stream bytes over plain HTTP pipes, and edit Markdown, whiteboards and diagrams together in real time. Everything runs on the edge, with no server of your own to maintain.
 
-### Drop · 文件与文本分享
-- **多种投递方式**：文本笔记、单文件、多文件、整个文件夹；支持拖拽、全局粘贴、手机 PWA 分享菜单（Share Target）。
-- **大文件分片流式上传**：10MB 分片直通 R2，Worker 内存零缓冲；支持中断清理。
-- **多文件可作为静态站托管**：`/f/<id>/` 自动识别 `index.html` / `README.md`，否则展示目录索引。
-- **浏览器直接预览**：
-  - Markdown 渲染（GFM、代码高亮、**Mermaid 图表**）
-  - **Excalidraw 白板（`.excalidraw`）与 draw.io（`.drawio`）只读预览**
-  - 图片 / 视频 / 音频 / PDF / HTML；页面上都有“查看 / 下载源文件”入口
-  - `curl` / `wget` 或 `?raw=1` 始终拿到原始内容
-- **HTTP Range 断点续传**，管理员可批量流式打包下载 `.tar`。
-- **访问控制**：每条记录可设公开 / 私有；匿名投递由管理员按**额度 + 时间窗**临时开启。
-- **安全隔离**：用户上传的 HTML / SVG 以 CSP sandbox 输出，无法借 Cookie 调用管理接口。
-- **管理端**：搜索、批量删除、备注、容量统计、R2 对账清理；预览选择会写入 URL，手机上可用返回键回到列表。
-- **新建画板 / 在线编辑**（管理员）：首页一键新建 Excalidraw 白板或 draw.io 流程图并进入全屏编辑器；已有的文本、Markdown、`.excalidraw`、`.drawio` 文件可直接点“编辑”修改并保存回原文件。
+![Dashboard with the upload composer](docs/screenshots/en/dashboard.png)
 
-### Live · 实时协作
-- **Markdown**：多人实时编辑（Yjs + CodeMirror 6），光标 / 选区同步，分栏实时预览。
-- **Excalidraw 白板**：多人实时绘制（Yjs 同步），实时显示他人光标；图片单张不超过 1MB。字体随站点自托管。
-- **draw.io**：租约锁（同一时刻一人编辑，其他人只读观看）。
-- **讨论区**：房间内聊天，归档为 `.jsonl`。
-- **控制**：可设加入密码，管理员可踢人、结束会话；`⌘/Ctrl+S` 或保存按钮回写到原文件。一个文件同时只有一个进行中的 Live。
-- **访客也能保存**：访客首次保存时服务端发一个密钥，存在浏览器 sessionStorage，之后可反复覆盖保存；管理员一旦保存或结束房间，密钥全部作废、文件对访客锁定。
-- **重命名**：Live 页左上角文件名可点击修改（保持目录与扩展名）；管理员随时可改，匿名上传创建的文件，持有保存密钥的访客在管理员保存前也可改。
+## Features
 
-### HTTP Pipe · 流式管道
-- `PUT` 写入、`GET` 长连接消费，多个消费者同时订阅；**30MB 环形缓冲**供迟到者回放。
-- 可选落盘到 R2；浏览器控制台支持文本 / Hex 视图。
+### Drop · share files and text
+- **Many ways in**: text notes, single files, multiple files or a whole folder. Drag and drop, paste anywhere on the page, or use the phone's share sheet (PWA Share Target).
+- **Chunked streaming uploads for large files**: 10 MB parts go straight to R2 with zero buffering in the Worker, and interrupted uploads are cleaned up.
+- **Multi-file drops work as static sites**: `/f/<id>/` serves `index.html` / `README.md` automatically, or shows a directory listing.
+- **Preview in the browser**:
+  - Markdown (GFM, syntax highlighting, **Mermaid diagrams**)
+  - **Read-only previews of Excalidraw (`.excalidraw`) and draw.io (`.drawio`) files**
+  - Images, video, audio, PDF and HTML, each with "view / download source" links
+  - `curl` / `wget` or `?raw=1` always return the raw content
+- **HTTP Range resume support**, and admins can stream several drops as one `.tar` download.
+- **Access control**: every drop is public or private. Admins can open anonymous drops temporarily, with a **quota and a time window**.
+- **Isolation**: user-uploaded HTML / SVG is served with a CSP sandbox, so it can't use your cookies to call the admin API.
+- **Admin console**: search, bulk delete, notes, storage stats and R2 reconciliation. The selected preview is kept in the URL, so the back button on a phone returns to the list.
+- **New boards and in-place editing** (admin): create an Excalidraw whiteboard or a draw.io diagram from the home page and open it in a full-screen editor. Existing text, Markdown, `.excalidraw` and `.drawio` files have an "Edit" button that saves back to the same file.
 
-### 其他
-- **响应式 + PWA**：桌面侧边栏、手机抽屉与底部弹层，明暗主题。
-- **双通道鉴权**：网页 Cookie 会话；CLI 用 `Authorization: Bearer` 或 `X-Password`。
-- **旧版数据一键迁移**：零拷贝复用原 R2 对象。
+![Drops list with a Markdown preview](docs/screenshots/en/drops.png)
 
-## 部署（GitHub Actions）
+### Live · real-time collaboration
+- **Markdown**: multi-user editing (Yjs + CodeMirror 6) with shared cursors and selections, and a live side-by-side preview.
+- **Excalidraw whiteboard**: draw together in real time (synced with Yjs) and see other people's cursors. Images are limited to 1 MB each. Fonts are self-hosted with the site.
+- **draw.io**: a lease lock lets one person edit at a time while everyone else watches.
+- **Chat**: talk inside the room; the log is archived as `.jsonl`.
+- **Controls**: an optional join password; admins can remove people and end the session. `⌘/Ctrl+S` or the Save button writes back to the original file. Each file has at most one active Live session.
+- **Guests can save too**: on a guest's first save the server issues a key, kept in the browser's sessionStorage, so they can keep saving over the file. As soon as an admin saves or ends the room, every guest key is revoked and the file is locked for guests.
+- **Rename**: click the file name at the top left of the Live page to rename it (the folder and extension stay). Admins can always rename; for files created by an anonymous upload, a guest holding a save key can rename until an admin saves.
 
-1. 在 Cloudflare 创建 D1 数据库 `cf-drop`（记录 `database_id`）与 R2 存储桶 `cf-drop`；创建含 Workers / D1 / R2 编辑权限的 API Token，并记录 Account ID。
-2. 在 GitHub **Settings → Secrets and variables → Actions** 添加 Secrets：
-   - `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`D1_DATABASE_ID`
-   - `PASSWORD`（可选）：管理员密码；不填则在 Worker 后台 **Variables and Secrets** 中配置。
-3. 推送到 `main`，或手动触发 **Deploy to Cloudflare Workers**，即自动完成构建、数据库迁移与部署。
+![Live Markdown editor with preview](docs/screenshots/en/live-markdown.png)
 
-本地开发、测试与代码地图见 [DEVELOPMENT.md](DEVELOPMENT.md)；产品设计见 [docs/PRD.md](docs/PRD.md)。
+### HTTP Pipe · streaming pipes
+- `PUT` to write, `GET` to consume over a long-lived connection; many consumers can subscribe at once, and a **30 MB ring buffer** replays recent data for late joiners.
+- Optionally persisted to R2. The browser console shows the stream as text or hex.
+
+![Pipe console](docs/screenshots/en/pipe.png)
+
+### Also
+- **English, Chinese and Japanese UI**: the language follows your browser settings, and anything else falls back to English. To force one, set `localStorage['cf-drop-lang']` to `en`, `zh` or `ja`.
+- **Responsive and installable (PWA)**: a sidebar on desktop, a drawer and bottom sheets on phones, light and dark themes.
+- **Two ways to authenticate**: a cookie session in the browser; `Authorization: Bearer` or `X-Password` from the CLI.
+- **One-click migration from the old version**: reuses the existing R2 objects without copying them.
+
+## Deploy (GitHub Actions)
+
+1. In Cloudflare, create a D1 database named `cf-drop` (note its `database_id`) and an R2 bucket named `cf-drop`. Create an API token with edit access to Workers, D1 and R2, and note your Account ID.
+2. In GitHub **Settings → Secrets and variables → Actions**, add these secrets:
+   - `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `D1_DATABASE_ID`
+   - `PASSWORD` (optional): the admin password. If you leave it out, set it in the Worker's **Variables and Secrets** in the Cloudflare dashboard.
+3. Push to `main`, or run **Deploy to Cloudflare Workers** by hand. The workflow builds, runs the database migrations and deploys.
+
+Local development, tests and a code map are in [DEVELOPMENT.md](DEVELOPMENT.md) (in Chinese); the product design is in [docs/PRD.md](docs/PRD.md).
+
+Screenshots are produced by `SCREENSHOTS=1 pnpm e2e e2e/screenshots.spec.ts`, or by the **README screenshots** workflow.

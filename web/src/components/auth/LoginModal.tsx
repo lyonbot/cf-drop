@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useMediaQuery } from '@/hooks/use-media-query';
+import { t } from '@/i18n/messages/auth';
+import { tc } from '@/i18n/messages/common';
 import { api } from '@/lib/api';
 
 interface LoginModalProps {
@@ -32,7 +34,7 @@ export function LoginModal({ open, onOpenChange, onSuccess }: LoginModalProps) {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!password.trim()) {
-      setError('请输入管理员密码');
+      setError(t('passwordRequired'));
       return;
     }
 
@@ -44,15 +46,15 @@ export function LoginModal({ open, onOpenChange, onSuccess }: LoginModalProps) {
       });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
-        setError(body.error || `登录失败 (${res.status})`);
+        setError(body.error || t('loginFailed', { status: res.status }));
         return;
       }
       setPassword('');
-      toast.success('管理员登录成功');
+      toast.success(t('loginSuccess'));
       onOpenChange(false);
       onSuccess();
     } catch {
-      setError('网络请求异常，请稍后重试');
+      setError(tc('networkError'));
     } finally {
       setSubmitting(false);
     }
@@ -62,11 +64,11 @@ export function LoginModal({ open, onOpenChange, onSuccess }: LoginModalProps) {
     <ResponsiveModal
       open={open}
       onOpenChange={onOpenChange}
-      title="管理员登录"
+      title={t('title')}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-2">
-          <Label htmlFor="admin-password-input">密码</Label>
+          <Label htmlFor="admin-password-input">{t('passwordLabel')}</Label>
           <div className="relative">
             <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -75,7 +77,7 @@ export function LoginModal({ open, onOpenChange, onSuccess }: LoginModalProps) {
               type={showPassword ? 'text' : 'password'}
               autoFocus={isDesktop}
               autoComplete="current-password"
-              placeholder="输入管理员密码"
+              placeholder={t('passwordPlaceholder')}
               value={password}
               onChange={(e) => {
                 setPassword(e.target.value);
@@ -86,7 +88,7 @@ export function LoginModal({ open, onOpenChange, onSuccess }: LoginModalProps) {
             <button
               type="button"
               onClick={() => setShowPassword((v) => !v)}
-              aria-label={showPassword ? '隐藏密码' : '显示密码'}
+              aria-label={showPassword ? t('hidePassword') : t('showPassword')}
               className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
             >
               {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -101,10 +103,10 @@ export function LoginModal({ open, onOpenChange, onSuccess }: LoginModalProps) {
 
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            取消
+            {tc('cancel')}
           </Button>
           <Button type="submit" disabled={submitting} data-testid="login-submit-button">
-            {submitting ? '验证中...' : '登录'}
+            {submitting ? t('verifying') : t('submit')}
           </Button>
         </div>
       </form>

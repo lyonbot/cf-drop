@@ -45,6 +45,8 @@ import {
   type UploadResult,
 } from '@/lib/uploader';
 import { cn } from '@/lib/utils';
+import { tc } from '@/i18n/messages/common';
+import { t } from '@/i18n/messages/upload';
 
 const MarkdownViewer = lazy(() => import('@/components/drop/MarkdownViewer'));
 
@@ -339,10 +341,10 @@ export function UploadComposer({
       if (dropped.length > 0) {
         if (tabRef.current === 'text') {
           addTextAttachments(dropped);
-          toast.success(`已附加 ${dropped.length} 个文件`);
+          toast.success(t('filesAttached', { n: dropped.length }));
         } else {
           addStaged(dropped);
-          toast.success(`已添加 ${dropped.length} 个文件`);
+          toast.success(t('filesAdded', { n: dropped.length }));
         }
       }
     };
@@ -359,10 +361,10 @@ export function UploadComposer({
         e.preventDefault();
         if (tabRef.current === 'text') {
           addTextAttachments(pastedFiles);
-          toast.success(`已粘贴并附加 ${pastedFiles.length} 个文件`);
+          toast.success(t('pastedAndAttached', { n: pastedFiles.length }));
         } else {
           addStaged(pastedFiles);
-          toast.success(`已添加 ${pastedFiles.length} 个剪贴板文件`);
+          toast.success(t('clipboardFilesAdded', { n: pastedFiles.length }));
         }
         return;
       }
@@ -373,10 +375,10 @@ export function UploadComposer({
           e.preventDefault();
           setTextBody((prev) => {
             if (!prev.trim()) {
-              toast.success('已填入剪贴板文本');
+              toast.success(t('clipboardTextFilled'));
               return plain;
             }
-            toast.success('已追加剪贴板文本');
+            toast.success(t('clipboardTextAppended'));
             return `${prev}\n\n${plain}`;
           });
           setTab('text');
@@ -423,7 +425,7 @@ export function UploadComposer({
           loadedBytes: 0,
           totalBytes: totalStagedBytes,
           percent: 5,
-          currentLabel: '正在打包 ZIP...',
+          currentLabel: t('packingZip'),
         });
         const packed = await packFilesAsZip(
           stagedFiles,
@@ -446,13 +448,13 @@ export function UploadComposer({
       setZipFilename('bundle.zip');
       setNote('');
       onClearShare?.();
-      toast.success('上传成功');
+      toast.success(t('uploadSuccess'));
       onUploaded?.(res);
     } catch (err) {
       if ((err as Error).name === 'AbortError') {
-        toast.info('已取消上传');
+        toast.info(t('uploadCancelled'));
       } else {
-        toast.error((err as Error).message || '上传失败');
+        toast.error((err as Error).message || t('uploadFailed'));
       }
     } finally {
       abortControllerRef.current = null;
@@ -463,7 +465,7 @@ export function UploadComposer({
 
   async function handleUploadText() {
     if (!textBody.trim()) {
-      toast.error('请输入内容');
+      toast.error(t('contentRequired'));
       return;
     }
 
@@ -484,10 +486,10 @@ export function UploadComposer({
         setTextPreview(false);
         setNote('');
         onClearShare?.();
-        toast.success('分享已创建');
+        toast.success(t('shareCreated'));
         onUploaded?.(res);
       } catch (err) {
-        toast.error((err as Error).message || '创建失败');
+        toast.error((err as Error).message || t('createFailed'));
       } finally {
         setUploading(false);
       }
@@ -535,13 +537,13 @@ export function UploadComposer({
       setTextPreview(false);
       setNote('');
       onClearShare?.();
-      toast.success('分享已创建');
+      toast.success(t('shareCreated'));
       onUploaded?.(res);
     } catch (err) {
       if ((err as Error).name === 'AbortError') {
-        toast.info('已取消上传');
+        toast.info(t('uploadCancelled'));
       } else {
-        toast.error((err as Error).message || '创建失败');
+        toast.error((err as Error).message || t('createFailed'));
       }
     } finally {
       abortControllerRef.current = null;
@@ -589,12 +591,12 @@ export function UploadComposer({
     const content = kind === 'text' ? curlTextExample : curlFileExample;
     const ok = await copyTextSafe(content);
     if (!ok) {
-      toast.error('复制失败，请手动复制');
+      toast.error(t('copyFailedManual'));
       return;
     }
     setCopiedCurl(kind);
     setTimeout(() => setCopiedCurl((prev) => (prev === kind ? null : prev)), 1800);
-    toast.success('curl 命令已复制');
+    toast.success(t('curlCopied'));
   }
 
   async function copyShareUrl(raw = false) {
@@ -602,14 +604,14 @@ export function UploadComposer({
     const target = raw ? `${shareUrl}?raw=1` : shareUrl;
     const ok = await copyTextSafe(target);
     if (!ok) {
-      toast.error('复制失败，请手动复制');
+      toast.error(t('copyFailedManual'));
       return;
     }
     if (!raw) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     }
-    toast.success(raw ? 'Raw 链接已复制' : '分享链接已复制');
+    toast.success(raw ? t('rawLinkCopied') : t('shareLinkCopied'));
   }
 
   return (
@@ -623,7 +625,7 @@ export function UploadComposer({
       {dragging ? (
         <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-background/85 backdrop-blur-xs">
           <CloudUpload className="h-10 w-10 text-primary animate-bounce" />
-          <p className="text-sm font-medium">松开即可添加文件</p>
+          <p className="text-sm font-medium">{t('dropToAdd')}</p>
         </div>
       ) : null}
 
@@ -634,7 +636,7 @@ export function UploadComposer({
             className="flex flex-col gap-2.5 rounded-lg border border-primary/30 bg-primary/5 p-3 sm:flex-row sm:items-center sm:justify-between"
           >
             <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <Badge>已就绪</Badge>
+              <Badge>{t('ready')}</Badge>
               <a
                 href={`/f/${result.slug}`}
                 target="_blank"
@@ -657,7 +659,7 @@ export function UploadComposer({
                 className="h-8 gap-1.5 text-xs"
               >
                 {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                复制链接
+                {t('copyLink')}
               </Button>
               {resultWasText ? (
                 <Button
@@ -672,7 +674,7 @@ export function UploadComposer({
               ) : null}
               <Button asChild size="sm" className="h-8 gap-1.5 text-xs">
                 <a href={`/f/${result.slug}`} target="_blank" rel="noreferrer">
-                  打开
+                  {t('open')}
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
               </Button>
@@ -680,7 +682,7 @@ export function UploadComposer({
                 type="button"
                 variant="ghost"
                 size="icon"
-                aria-label="关闭结果提示"
+                aria-label={t('dismissResult')}
                 onClick={() => setResult(null)}
                 className="h-8 w-8 text-muted-foreground"
               >
@@ -694,10 +696,10 @@ export function UploadComposer({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <TabsList className="grid w-full grid-cols-2 sm:w-56">
               <TabsTrigger value="files" data-testid="tab-files">
-                文件
+                {t('tabFiles')}
               </TabsTrigger>
               <TabsTrigger value="text" data-testid="tab-text">
-                文本
+                {t('tabText')}
               </TabsTrigger>
             </TabsList>
 
@@ -708,7 +710,7 @@ export function UploadComposer({
                 ) : (
                   <Lock className="h-3.5 w-3.5 text-amber-500" />
                 )}
-                <span>{isPublic ? '公开' : '仅管理员'}</span>
+                <span>{isPublic ? t('public') : t('adminOnly')}</span>
                 <Switch
                   checked={isPublic}
                   onCheckedChange={setIsPublic}
@@ -719,8 +721,8 @@ export function UploadComposer({
                 type="button"
                 variant="outline"
                 size="icon"
-                aria-label="curl 投递示例"
-                title="curl 投递示例"
+                aria-label={t('curlExamples')}
+                title={t('curlExamples')}
                 data-testid="composer-curl-button"
                 onClick={() => setCurlOpen(true)}
                 className="h-8 w-8 shrink-0"
@@ -763,8 +765,8 @@ export function UploadComposer({
                 <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
                   <CloudUpload className="h-6 w-6" />
                 </div>
-                <p className="text-sm font-medium">选择或拖拽文件 / 文件夹</p>
-                <p className="mt-1 text-xs text-muted-foreground">支持直接 ⌘V / Ctrl+V 粘贴</p>
+                <p className="text-sm font-medium">{t('pickOrDrop')}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{t('pasteHint')}</p>
                 <div
                   className="mt-4 flex flex-wrap justify-center gap-2"
                   onClick={(e) => e.stopPropagation()}
@@ -776,7 +778,7 @@ export function UploadComposer({
                     disabled={uploading}
                     onClick={() => fileInputRef.current?.click()}
                   >
-                    选择文件
+                    {t('chooseFiles')}
                   </Button>
                   <Button
                     type="button"
@@ -787,7 +789,7 @@ export function UploadComposer({
                     className="gap-1.5"
                   >
                     <FolderOpen className="h-3.5 w-3.5" />
-                    选择文件夹
+                    {t('chooseFolder')}
                   </Button>
                 </div>
               </div>
@@ -795,7 +797,7 @@ export function UploadComposer({
               <div className="space-y-2.5 rounded-xl border bg-background p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-medium">
-                    <span>已选 {stagedFiles.length} 项</span>
+                    <span>{t('selectedCount', { n: stagedFiles.length })}</span>
                     <Badge variant="secondary" className="tabular-nums">
                       {formatBytes(totalStagedBytes)}
                     </Badge>
@@ -810,7 +812,7 @@ export function UploadComposer({
                       className="h-7 gap-1 px-2 text-xs"
                     >
                       <Plus className="h-3 w-3" />
-                      添加文件
+                      {t('addFiles')}
                     </Button>
                     <Button
                       type="button"
@@ -821,7 +823,7 @@ export function UploadComposer({
                       className="h-7 gap-1 px-2 text-xs"
                     >
                       <FolderOpen className="h-3 w-3" />
-                      文件夹
+                      {t('folder')}
                     </Button>
                     <Button
                       type="button"
@@ -832,7 +834,7 @@ export function UploadComposer({
                       className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-destructive"
                     >
                       <Trash2 className="h-3 w-3" />
-                      清空
+                      {t('clear')}
                     </Button>
                   </div>
                 </div>
@@ -856,7 +858,7 @@ export function UploadComposer({
                           <button
                             type="button"
                             disabled={uploading}
-                            aria-label={`移除 ${item.relativePath}`}
+                            aria-label={t('remove', { name: item.relativePath })}
                             onClick={() =>
                               setStagedFiles((prev) =>
                                 prev.filter((p) => p.relativePath !== item.relativePath)
@@ -883,7 +885,7 @@ export function UploadComposer({
                         data-testid="mode-multi"
                         className="h-7 text-xs"
                       >
-                        独立文件
+                        {t('modeSeparate')}
                       </Button>
                       <Button
                         type="button"
@@ -893,7 +895,7 @@ export function UploadComposer({
                         data-testid="mode-zip"
                         className="h-7 text-xs"
                       >
-                        打包 ZIP
+                        {t('modeZip')}
                       </Button>
                     </div>
                     {multiMode === 'zip' ? (
@@ -922,7 +924,7 @@ export function UploadComposer({
                   const files = fromFileList(e.target.files);
                   if (files.length > 0) {
                     addTextAttachments(files);
-                    toast.success(`已附加 ${files.length} 个文件`);
+                    toast.success(t('filesAttached', { n: files.length }));
                   }
                 }
                 e.target.value = '';
@@ -936,7 +938,7 @@ export function UploadComposer({
                     value={textFilename}
                     onChange={(e) => setTextFilename(e.target.value)}
                     placeholder="note.md"
-                    aria-label="文件名"
+                    aria-label={t('fileName')}
                     className="h-7 w-40 border-transparent bg-transparent px-1.5 font-mono text-xs shadow-none hover:border-input focus-visible:border-input focus-visible:bg-background"
                     data-testid="text-filename-input"
                   />
@@ -944,7 +946,7 @@ export function UploadComposer({
 
                 <div className="flex items-center gap-1.5 sm:gap-2">
                   <span className="hidden sm:inline text-[11px] tabular-nums text-muted-foreground">
-                    {textStats.lines} 行 · {formatBytes(textStats.bytes)}
+                    {t('lineCount', { n: textStats.lines })} · {formatBytes(textStats.bytes)}
                   </span>
                   <Button
                     type="button"
@@ -956,7 +958,7 @@ export function UploadComposer({
                     data-testid="text-attach-button"
                   >
                     <Paperclip className="h-3 w-3" />
-                    附件
+                    {t('attach')}
                   </Button>
                   <Button
                     type="button"
@@ -968,12 +970,12 @@ export function UploadComposer({
                     {textPreview ? (
                       <>
                         <Pencil className="h-3 w-3" />
-                        编辑
+                        {tc('edit')}
                       </>
                     ) : (
                       <>
                         <Eye className="h-3 w-3" />
-                        预览
+                        {t('preview')}
                       </>
                     )}
                   </Button>
@@ -983,7 +985,7 @@ export function UploadComposer({
               {textPreview ? (
                 <div className="min-h-[300px] sm:min-h-[340px] max-h-[65vh] overflow-y-auto p-4">
                   <Suspense
-                    fallback={<div className="text-xs text-muted-foreground">加载预览中...</div>}
+                    fallback={<div className="text-xs text-muted-foreground">{t('loadingPreview')}</div>}
                   >
                     <MarkdownViewer
                       content={textBody}
@@ -1000,7 +1002,7 @@ export function UploadComposer({
                     if (result) setResult(null);
                   }}
                   onKeyDown={handleShortcutSubmit}
-                  placeholder="输入 Markdown 或纯文本，支持直接粘贴或拖拽图片 / 文件..."
+                  placeholder={t('textPlaceholder')}
                   className="min-h-[300px] sm:min-h-[340px] max-h-[65vh] resize-y rounded-none border-0 font-mono text-sm shadow-none focus-visible:ring-0"
                   data-testid="text-body-input"
                 />
@@ -1013,7 +1015,7 @@ export function UploadComposer({
                 >
                   <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                     <span>
-                      已附加 {textAttachments.length} 个文件（将随本次提交一起上传）
+                      {t('attachedCount', { n: textAttachments.length })}
                     </span>
                     <span className="tabular-nums">
                       {formatBytes(textAttachments.reduce((acc, a) => acc + a.file.size, 0))}
@@ -1045,7 +1047,7 @@ export function UploadComposer({
                           <button
                             type="button"
                             disabled={uploading}
-                            aria-label={`移除 ${att.relativePath}`}
+                            aria-label={t('remove', { name: att.relativePath })}
                             onClick={() => removeTextAttachment(att.id)}
                             className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-destructive"
                           >
@@ -1079,7 +1081,7 @@ export function UploadComposer({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             onKeyDown={handleShortcutSubmit}
-            placeholder="备注（可选）"
+            placeholder={t('notePlaceholder')}
             disabled={uploading}
             className="h-9 flex-1 text-xs"
             data-testid="drop-note-input"
@@ -1095,7 +1097,7 @@ export function UploadComposer({
                 data-testid="abort-upload-button"
                 className="h-9"
               >
-                取消上传
+                {t('cancelUpload')}
               </Button>
             ) : null}
             <Button
@@ -1110,12 +1112,12 @@ export function UploadComposer({
               {tab === 'files' ? (
                 <>
                   <CloudUpload className="h-4 w-4" />
-                  <span>{uploading ? '上传中...' : '开始上传'}</span>
+                  <span>{uploading ? t('uploading') : t('startUpload')}</span>
                 </>
               ) : (
                 <>
                   <FileText className="h-4 w-4" />
-                  <span>{uploading ? '保存中...' : '保存并分享'}</span>
+                  <span>{uploading ? tc('saving') : t('saveAndShare')}</span>
                 </>
               )}
               <kbd className="hidden sm:inline-block rounded bg-primary-foreground/15 px-1.5 py-0.5 font-mono text-[10px]">
@@ -1129,18 +1131,18 @@ export function UploadComposer({
       <ResponsiveModal
         open={curlOpen}
         onOpenChange={setCurlOpen}
-        title="curl 投递示例"
+        title={t('curlExamples')}
         description={
           isAdmin
-            ? '使用命令行通过 API 投递纯文本或文件；管理员请求需携带 Authorization 请求头。'
-            : '匿名投递开启时，可直接通过 curl 命令行投递纯文本或文件。'
+            ? t('curlDescAdmin')
+            : t('curlDescAnon')
         }
         contentClassName="sm:max-w-2xl"
       >
         <div className="space-y-4" data-testid="composer-curl-modal">
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium">纯文本 / stdin 投递</span>
+              <span className="text-xs font-medium">{t('curlTextTitle')}</span>
               <Button
                 type="button"
                 variant="outline"
@@ -1154,7 +1156,7 @@ export function UploadComposer({
                 ) : (
                   <Copy className="h-3 w-3" />
                 )}
-                {copiedCurl === 'text' ? '已复制' : '复制'}
+                {copiedCurl === 'text' ? tc('copied') : tc('copy')}
               </Button>
             </div>
             <pre className="overflow-x-auto rounded-lg border bg-muted/50 p-3 font-mono text-[11px] leading-relaxed">
@@ -1164,7 +1166,7 @@ export function UploadComposer({
 
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium">文件投递（可选 filename 参数）</span>
+              <span className="text-xs font-medium">{t('curlFileTitle')}</span>
               <Button
                 type="button"
                 variant="outline"
@@ -1178,7 +1180,7 @@ export function UploadComposer({
                 ) : (
                   <Copy className="h-3 w-3" />
                 )}
-                {copiedCurl === 'file' ? '已复制' : '复制'}
+                {copiedCurl === 'file' ? tc('copied') : tc('copy')}
               </Button>
             </div>
             <pre className="overflow-x-auto rounded-lg border bg-muted/50 p-3 font-mono text-[11px] leading-relaxed">
@@ -1187,7 +1189,15 @@ export function UploadComposer({
           </div>
 
           <p className="text-[11px] text-muted-foreground">
-            提示：不指定 <code className="font-mono">filename</code> 时会自动探测类型（纯文本 → <code className="font-mono">.md</code>，常见二进制格式自动识别扩展名，其余 → <code className="font-mono">.bin</code>）；<code className="font-mono">isPublic=false</code> 可设为仅管理员可见。
+            {t('curlTip1')}
+            <code className="font-mono">filename</code>
+            {t('curlTip2')}
+            <code className="font-mono">.md</code>
+            {t('curlTip3')}
+            <code className="font-mono">.bin</code>
+            {t('curlTip4')}
+            <code className="font-mono">isPublic=false</code>
+            {t('curlTip5')}
           </p>
         </div>
       </ResponsiveModal>
