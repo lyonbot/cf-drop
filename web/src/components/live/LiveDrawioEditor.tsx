@@ -22,7 +22,12 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { locale } from '@/i18n';
+import { tc } from '@/i18n/messages/common';
+import { t } from '@/i18n/messages/live-editors';
 import { useTheme } from '@/lib/theme';
+
+const DRAWIO_LANG = { en: 'en', zh: 'zh', ja: 'ja' }[locale];
 
 interface LiveDrawioEditorProps {
   ws: WebSocket | null;
@@ -97,7 +102,7 @@ export function LiveDrawioEditor({
 
   const embedUrl = `https://embed.diagrams.net/?embed=1&proto=json&spin=1&ui=min&dark=${
     resolvedTheme === 'dark' ? 1 : 0
-  }${canEdit ? '' : '&chrome=0'}`;
+  }${canEdit ? '' : '&chrome=0'}&lang=${DRAWIO_LANG}`;
 
   // Timeout guard if external embed.diagrams.net is blocked/offline
   useEffect(() => {
@@ -208,23 +213,23 @@ export function LiveDrawioEditor({
           {derivedLockState === 'unlocked' ? (
             <>
               <LockOpen className="h-4 w-4" />
-              <span>只读预览</span>
+              <span>{t('readOnlyPreview')}</span>
             </>
           ) : derivedLockState === 'self' ? (
             <>
               <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
               <Pencil className="h-3.5 w-3.5" />
-              <span>编辑中</span>
+              <span>{t('editing')}</span>
             </>
           ) : derivedLockState === 'other' ? (
             <>
               <Lock className="h-4 w-4" />
-              <span>{lockState.holderName} 正在编辑（只读同步）</span>
+              <span>{t('otherEditing', { name: lockState.holderName ?? '' })}</span>
             </>
           ) : (
             <>
               <Archive className="h-4 w-4" />
-              <span>已归档（只读）</span>
+              <span>{t('archivedReadOnly')}</span>
             </>
           )}
         </div>
@@ -238,7 +243,7 @@ export function LiveDrawioEditor({
               onClick={() => sendWs({ type: 'drawio:lock:acquire' })}
               data-testid="drawio-acquire-lock"
             >
-              申请编辑
+              {t('requestEdit')}
             </Button>
           ) : null}
 
@@ -251,7 +256,7 @@ export function LiveDrawioEditor({
               onClick={() => sendWs({ type: 'drawio:lock:release' })}
               data-testid="drawio-release-lock"
             >
-              结束编辑
+              {t('releaseEdit')}
             </Button>
           ) : null}
 
@@ -265,23 +270,23 @@ export function LiveDrawioEditor({
                   className="h-7 px-2.5 text-xs"
                   data-testid="drawio-takeover-lock"
                 >
-                  管理员接管
+                  {t('adminTakeover')}
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>接管 {lockState.holderName} 的编辑权？</AlertDialogTitle>
+                  <AlertDialogTitle>{t('takeoverTitle', { name: lockState.holderName ?? '' })}</AlertDialogTitle>
                   <AlertDialogDescription>
-                    原编辑者将切换为只读模式，其最近同步内容将被保留。
+                    {t('takeoverDesc')}
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                  <AlertDialogCancel>取消</AlertDialogCancel>
+                  <AlertDialogCancel>{tc('cancel')}</AlertDialogCancel>
                   <AlertDialogAction
                     data-testid="drawio-confirm-takeover"
                     onClick={() => sendWs({ type: 'drawio:lock:takeover' })}
                   >
-                    确认接管
+                    {t('confirmTakeover')}
                   </AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
@@ -297,7 +302,7 @@ export function LiveDrawioEditor({
             data-testid="drawio-download-xml"
           >
             <Download className="h-3.5 w-3.5" />
-            导出 XML
+            {t('exportXml')}
           </Button>
         </div>
       </div>
@@ -312,7 +317,7 @@ export function LiveDrawioEditor({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                <span>外部 draw.io 服务不可达，已切换为 XML 同步视图。</span>
+                <span>{t('fallbackNotice')}</span>
               </div>
               <Button
                 type="button"
@@ -323,7 +328,7 @@ export function LiveDrawioEditor({
                 data-testid="drawio-fallback-retry"
               >
                 <RefreshCw className="h-3 w-3" />
-                重试加载
+                {t('retryLoad')}
               </Button>
             </div>
 
@@ -357,7 +362,7 @@ export function LiveDrawioEditor({
                     onClick={() => sendWs({ type: 'drawio:lock:acquire' })}
                     className="absolute bottom-4 right-4 rounded-full border bg-background/90 px-3.5 py-1.5 text-xs font-medium shadow-sm backdrop-blur hover:bg-accent transition-colors"
                   >
-                    只读预览 · 点击申请编辑
+                    {t('clickToRequestEdit')}
                   </button>
                 ) : null}
               </div>

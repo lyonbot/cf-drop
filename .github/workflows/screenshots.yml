@@ -1,0 +1,59 @@
+name: README screenshots
+
+# Captures the README screenshots (docs/screenshots/<lang>/*.png) in a real Chromium and
+# commits them back to the branch. Run it by hand, or add the "screenshots" label to a PR.
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: write
+
+jobs:
+  capture:
+    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'screenshots' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium and CJK fonts
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          sudo apt-get install -y fonts-noto-cjk
+
+      - name: Build frontend
+        run: pnpm build
+
+      - name: Capture screenshots
+        env:
+          SCREENSHOTS: '1'
+        run: |
+          printf 'PASSWORD=test-admin-password\n' > .dev.vars
+          pnpm e2e e2e/screenshots.spec.ts
+
+      - name: Commit screenshots
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots
+          if git diff --cached --quiet; then
+            echo "No screenshot changes"
+          else
+            git commit -m "docs: update README screenshots"
+            git push
+          fi

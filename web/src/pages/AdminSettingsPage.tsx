@@ -40,6 +40,8 @@ import { api } from '@/lib/api';
 import { formatBytes, formatTime } from '@/lib/format';
 import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
+import { t } from '@/i18n/messages/admin-settings';
+import { tc } from '@/i18n/messages/common';
 
 type AnonTarget = 'anonUpload' | 'anonPipe';
 
@@ -62,25 +64,25 @@ interface AnonPanelProps {
 
 function getEffectiveStatus(config: AnonQuotaConfig) {
   if (!config.enabled) {
-    return { label: '已关闭', variant: 'secondary' as const };
+    return { label: t('statusOff'), variant: 'secondary' as const };
   }
   if (config.expiresAt !== null && Date.now() >= config.expiresAt) {
-    return { label: '已过期', variant: 'destructive' as const };
+    return { label: t('statusExpired'), variant: 'destructive' as const };
   }
   if (config.limitBytes > 0 && config.usedBytes + config.reservedBytes >= config.limitBytes) {
-    return { label: '配额已满', variant: 'destructive' as const };
+    return { label: t('statusFull'), variant: 'destructive' as const };
   }
-  return { label: '运行中', variant: 'default' as const };
+  return { label: t('statusRunning'), variant: 'default' as const };
 }
 
 function formatCountdown(expiresAt: number): string {
   const diff = expiresAt - Date.now();
-  if (diff <= 0) return '已过期';
+  if (diff <= 0) return t('expired');
   const mins = Math.ceil(diff / 60_000);
-  if (mins < 60) return `剩余 ${mins} 分钟`;
+  if (mins < 60) return t('minutesLeft', { n: mins });
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `剩余 ${hours} 小时`;
-  return `剩余 ${Math.floor(hours / 24)} 天`;
+  if (hours < 24) return t('hoursLeft', { n: hours });
+  return t('daysLeft', { n: Math.floor(hours / 24) });
 }
 
 function AnonQuotaCard({
@@ -141,7 +143,7 @@ function AnonQuotaCard({
                 <CardTitle className="text-base truncate">{title}</CardTitle>
                 {isDirty ? (
                   <Badge variant="outline" className="text-[10px] text-amber-600 border-amber-500/40">
-                    未保存
+                    {t('unsaved')}
                   </Badge>
                 ) : null}
               </div>
@@ -166,11 +168,11 @@ function AnonQuotaCard({
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
             <span>
-              已用 {formatBytes(config.usedBytes)}
-              {config.reservedBytes > 0 ? ` + 预占 ${formatBytes(config.reservedBytes)}` : ''} /{' '}
+              {t('used', { bytes: formatBytes(config.usedBytes) })}
+              {config.reservedBytes > 0 ? t('reserved', { bytes: formatBytes(config.reservedBytes) }) : ''} /{' '}
               {formatBytes(config.limitBytes)} ({usedPercent}%)
             </span>
-            <span>轮次 #{config.epoch}</span>
+            <span>{t('epoch', { n: config.epoch })}</span>
           </div>
           <Progress
             value={usedPercent}
@@ -184,15 +186,18 @@ function AnonQuotaCard({
           />
           <p className="text-xs text-muted-foreground">
             {config.expiresAt
-              ? `到期：${formatTime(config.expiresAt)} (${formatCountdown(config.expiresAt)})`
-              : '有效期：不限时'}
+              ? t('expiresAt', {
+                  time: formatTime(config.expiresAt),
+                  left: formatCountdown(config.expiresAt),
+                })
+              : t('noExpiry')}
           </p>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor={`${testIdPrefix}-limit`} className="text-xs">
-              配额上限 (MB)
+              {t('limitLabel')}
             </Label>
             <Input
               id={`${testIdPrefix}-limit`}
@@ -217,13 +222,13 @@ function AnonQuotaCard({
               ))}
             </div>
             {!limitValid ? (
-              <p className="text-[11px] text-destructive">请输入 &gt;= 1 的整数</p>
+              <p className="text-[11px] text-destructive">{t('limitInvalid')}</p>
             ) : null}
           </div>
 
           <div className="space-y-1.5">
             <Label htmlFor={`${testIdPrefix}-duration`} className="text-xs">
-              重设时长 (分钟，0 为不限)
+              {t('durationLabel')}
             </Label>
             <Input
               id={`${testIdPrefix}-duration`}
@@ -231,7 +236,7 @@ function AnonQuotaCard({
               min={0}
               step={1}
               aria-invalid={!durationValid}
-              placeholder="保持当前"
+              placeholder={t('durationPlaceholder')}
               value={durationMinutes}
               onChange={(e) => setDurationMinutes(e.target.value)}
               className="h-8 text-xs tabular-nums"
@@ -239,7 +244,7 @@ function AnonQuotaCard({
             <div className="flex flex-wrap gap-1">
               {(
                 [
-                  ['0', '不限'],
+                  ['0', t('durationUnlimited')],
                   ['30', '30m'],
                   ['120', '2h'],
                   ['1440', '24h'],
@@ -256,15 +261,14 @@ function AnonQuotaCard({
               ))}
             </div>
             {!durationValid ? (
-              <p className="text-[11px] text-destructive">请输入 &gt;= 0 的整数</p>
+              <p className="text-[11px] text-destructive">{t('durationInvalid')}</p>
             ) : null}
           </div>
         </div>
 
         {isDirty ? (
           <p className="text-[11px] text-amber-600 dark:text-amber-400">
-            调整配额或时长将开启轮次 #{config.epoch + 1} 并清零已用计数
-            {isPipe ? '（旧轮次匿名管道将停止接收写入）' : ''}。
+            {t(isPipe ? 'dirtyWarningPipe' : 'dirtyWarning', { n: config.epoch + 1 })}
           </p>
         ) : null}
 
@@ -282,7 +286,7 @@ function AnonQuotaCard({
                 }}
                 className="h-8 px-2 text-xs text-muted-foreground"
               >
-                放弃更改
+                {t('discardChanges')}
               </Button>
             ) : null}
           </div>
@@ -298,21 +302,20 @@ function AnonQuotaCard({
                   className="h-8 gap-1.5 text-xs"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  重置已用
+                  {t('resetUsage')}
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>重置已用配额计数？</AlertDialogTitle>
+                  <AlertDialogTitle>{t('resetUsageTitle')}</AlertDialogTitle>
                   <AlertDialogDescription>
-                    将把轮次推进至 #{config.epoch + 1} 并清零当前已用字节数
-                    {isPipe ? '，正在运行的旧轮次匿名管道将无法继续写入' : ''}。
+                    {t(isPipe ? 'resetUsageDescPipe' : 'resetUsageDesc', { n: config.epoch + 1 })}
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                  <AlertDialogCancel>取消</AlertDialogCancel>
+                  <AlertDialogCancel>{tc('cancel')}</AlertDialogCancel>
                   <AlertDialogAction onClick={() => void handleSaveDraft(true)}>
-                    确认重置
+                    {t('confirmReset')}
                   </AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
@@ -327,7 +330,7 @@ function AnonQuotaCard({
               className="h-8 gap-1.5 text-xs"
             >
               {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-              保存配置
+              {t('saveConfig')}
             </Button>
           </div>
         </div>
@@ -359,17 +362,17 @@ export function AdminSettingsPage() {
       const res = await api.admin.settings.$put({ json: input.body });
       if (!res.ok) {
         const err = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error || '保存配置失败');
+        throw new Error(err.error || t('saveFailed'));
       }
       return res.json();
     },
     onSuccess: (data) => {
       queryClient.setQueryData(['admin', 'settings'], data);
       queryClient.invalidateQueries({ queryKey: ['public', 'config'] });
-      toast.success('配置已更新');
+      toast.success(t('configUpdated'));
     },
     onError: (err) => {
-      toast.error((err as Error).message || '保存配置失败');
+      toast.error((err as Error).message || t('saveFailed'));
     },
     onSettled: () => setSavingTarget(null),
   });
@@ -396,7 +399,7 @@ export function AdminSettingsPage() {
       const res = await api.admin['migrate-legacy'].$post();
       if (!res.ok) {
         const err = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error || '迁移执行失败');
+        throw new Error(err.error || t('migrateFailed'));
       }
       return res.json();
     },
@@ -406,11 +409,11 @@ export function AdminSettingsPage() {
       queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
       toast.success(
         report.legacyTableFound
-          ? `迁移完成：新增 ${report.migratedRecords} 条，跳过 ${report.skippedRecords} 条`
-          : '未检测到旧版 upload_record 表'
+          ? t('migrateDone', { migrated: report.migratedRecords, skipped: report.skippedRecords })
+          : t('noLegacyTable')
       );
     },
-    onError: (err) => toast.error((err as Error).message || '迁移执行失败'),
+    onError: (err) => toast.error((err as Error).message || t('migrateFailed')),
   });
 
   const scanReconcileMutation = useMutation({
@@ -418,17 +421,17 @@ export function AdminSettingsPage() {
       const res = await api.admin.reconcile.$post({ json: { mode: 'scan' } });
       if (!res.ok) {
         const err = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error || 'R2 对账扫描失败');
+        throw new Error(err.error || t('scanFailed'));
       }
       return res.json();
     },
     onSuccess: (data) => {
       if (data.mode === 'scan') {
         setReconcileReport(data.report);
-        toast.success(`扫描完成：发现 ${data.report.orphanKeys.length} 个孤儿对象`);
+        toast.success(t('scanDone', { n: data.report.orphanKeys.length }));
       }
     },
-    onError: (err) => toast.error((err as Error).message || 'R2 对账扫描失败'),
+    onError: (err) => toast.error((err as Error).message || t('scanFailed')),
   });
 
   const cleanupOrphansMutation = useMutation({
@@ -439,7 +442,7 @@ export function AdminSettingsPage() {
         const res = await api.admin.reconcile.$post({ json: { mode: 'cleanup', keys: batch } });
         if (!res.ok) {
           const err = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(err.error || '清理孤儿对象失败');
+          throw new Error(err.error || t('cleanupFailed'));
         }
         const json = await res.json();
         if (json.mode === 'cleanup') deletedTotal += json.deletedCount;
@@ -447,10 +450,10 @@ export function AdminSettingsPage() {
       return deletedTotal;
     },
     onSuccess: (deletedCount) => {
-      toast.success(`已清理 ${deletedCount} 个 R2 孤儿对象`);
+      toast.success(t('cleanupDone', { n: deletedCount }));
       scanReconcileMutation.mutate();
     },
-    onError: (err) => toast.error((err as Error).message || '清理孤儿对象失败'),
+    onError: (err) => toast.error((err as Error).message || t('cleanupFailed')),
   });
 
   const data = settingsQuery.data;
@@ -458,7 +461,7 @@ export function AdminSettingsPage() {
   return (
     <div className="space-y-6" data-testid="admin-settings-page">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-bold tracking-tight">系统配置</h1>
+        <h1 className="text-xl font-bold tracking-tight">{t('pageTitle')}</h1>
         <Button
           type="button"
           variant="outline"
@@ -467,14 +470,14 @@ export function AdminSettingsPage() {
           className="h-8 gap-1.5 text-xs"
         >
           <RefreshCw className={cn('h-3.5 w-3.5', settingsQuery.isFetching && 'animate-spin')} />
-          刷新
+          {tc('refresh')}
         </Button>
       </div>
 
       {/* Section 1: Anonymous Quotas */}
       <section className="space-y-3">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          匿名访客配额
+          {t('anonSection')}
         </h2>
         {settingsQuery.isPending ? (
           <div className="grid gap-4 lg:grid-cols-2">
@@ -484,16 +487,16 @@ export function AdminSettingsPage() {
         ) : settingsQuery.isError || !data ? (
           <Card className="py-6">
             <CardContent className="flex flex-col items-center gap-2 text-sm text-muted-foreground">
-              <p>加载配置失败</p>
+              <p>{t('loadFailed')}</p>
               <Button variant="outline" size="sm" onClick={() => settingsQuery.refetch()}>
-                重试
+                {tc('retry')}
               </Button>
             </CardContent>
           </Card>
         ) : (
           <div className="grid gap-4 lg:grid-cols-2">
             <AnonQuotaCard
-              title="匿名文件投递 (Drop)"
+              title={t('anonDropTitle')}
               icon={CloudUpload}
               config={data.anonUpload}
               testIdPrefix="anon-upload"
@@ -503,7 +506,7 @@ export function AdminSettingsPage() {
               }}
             />
             <AnonQuotaCard
-              title="匿名管道 (HTTP Pipe)"
+              title={t('anonPipeTitle')}
               icon={Radio}
               config={data.anonPipe}
               testIdPrefix="anon-pipe"
@@ -520,17 +523,17 @@ export function AdminSettingsPage() {
       {/* Section 2: Appearance */}
       <section className="space-y-3">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          界面外观
+          {t('appearanceSection')}
         </h2>
         <Card className="py-4">
           <CardContent className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5">
-            <span className="text-sm font-medium">主题模式</span>
+            <span className="text-sm font-medium">{t('themeMode')}</span>
             <div className="inline-flex rounded-lg border p-0.5 text-xs">
               {(
                 [
-                  ['light', '浅色', Sun],
-                  ['dark', '深色', Moon],
-                  ['system', '跟随系统', Laptop],
+                  ['light', t('themeLight'), Sun],
+                  ['dark', t('themeDark'), Moon],
+                  ['system', t('themeSystem'), Laptop],
                 ] as const
               ).map(([val, label, Icon]) => (
                 <button
@@ -558,7 +561,7 @@ export function AdminSettingsPage() {
       {/* Section 3: Maintenance Tools */}
       <section className="space-y-3">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          数据迁移与存储维护
+          {t('maintenanceSection')}
         </h2>
         <div className="grid gap-4 lg:grid-cols-2">
           <Card data-testid="legacy-migration-card" className="py-4 gap-3">
@@ -567,7 +570,7 @@ export function AdminSettingsPage() {
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                   <Database className="h-4 w-4" />
                 </div>
-                <CardTitle className="text-base">旧版数据迁移</CardTitle>
+                <CardTitle className="text-base">{t('legacyMigration')}</CardTitle>
               </div>
             </CardHeader>
             <CardContent className="px-4 sm:px-5 space-y-3">
@@ -577,13 +580,16 @@ export function AdminSettingsPage() {
                   className="rounded-lg border bg-muted/30 p-3 text-xs space-y-1"
                 >
                   <p>
-                    旧表状态：{migrationResult.legacyTableFound ? '已检测到 upload_record' : '未发现旧表'}
+                    {t(migrationResult.legacyTableFound ? 'legacyStatusFound' : 'legacyStatusMissing')}
                   </p>
                   <p>
-                    新增迁移：{migrationResult.migratedRecords} 条记录 /{' '}
-                    {migrationResult.migratedFiles} 个文件（{formatBytes(migrationResult.totalBytesMigrated)}）
+                    {t('migratedLine', {
+                      records: migrationResult.migratedRecords,
+                      files: migrationResult.migratedFiles,
+                      bytes: formatBytes(migrationResult.totalBytesMigrated),
+                    })}
                   </p>
-                  <p>幂等跳过：{migrationResult.skippedRecords} 条已存在记录</p>
+                  <p>{t('skippedLine', { n: migrationResult.skippedRecords })}</p>
                 </div>
               ) : null}
 
@@ -598,7 +604,7 @@ export function AdminSettingsPage() {
                   className="gap-1.5"
                 >
                   <Database className="h-4 w-4" />
-                  {migrateMutation.isPending ? '迁移中...' : '一键迁移旧数据'}
+                  {migrateMutation.isPending ? t('migrating') : t('runMigration')}
                 </Button>
               </div>
             </CardContent>
@@ -610,7 +616,7 @@ export function AdminSettingsPage() {
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                   <HardDrive className="h-4 w-4" />
                 </div>
-                <CardTitle className="text-base">R2 存储对账</CardTitle>
+                <CardTitle className="text-base">{t('reconcileTitle')}</CardTitle>
               </div>
             </CardHeader>
             <CardContent className="px-4 sm:px-5 space-y-3">
@@ -621,23 +627,23 @@ export function AdminSettingsPage() {
                 >
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 tabular-nums">
                     <div>
-                      <p className="text-[11px] text-muted-foreground">R2 对象</p>
+                      <p className="text-[11px] text-muted-foreground">{t('r2Objects')}</p>
                       <p className="font-semibold">
                         {reconcileReport.totalR2Objects} ({formatBytes(reconcileReport.totalR2Bytes)})
                       </p>
                     </div>
                     <div>
-                      <p className="text-[11px] text-muted-foreground">D1 已知</p>
+                      <p className="text-[11px] text-muted-foreground">{t('d1Known')}</p>
                       <p className="font-semibold">{reconcileReport.totalKnownKeys}</p>
                     </div>
                     <div>
-                      <p className="text-[11px] text-muted-foreground">孤儿对象</p>
+                      <p className="text-[11px] text-muted-foreground">{t('orphans')}</p>
                       <p className="font-semibold">
                         {reconcileReport.orphanKeys.length} ({formatBytes(reconcileReport.orphanBytes)})
                       </p>
                     </div>
                     <div>
-                      <p className="text-[11px] text-muted-foreground">R2 缺失</p>
+                      <p className="text-[11px] text-muted-foreground">{t('missingInR2')}</p>
                       <p
                         className={cn(
                           'font-semibold',
@@ -662,7 +668,7 @@ export function AdminSettingsPage() {
                     </div>
                   ) : (
                     <p className="text-emerald-600 dark:text-emerald-400">
-                      账本完全一致，未发现无主孤儿对象。
+                      {t('allConsistent')}
                     </p>
                   )}
 
@@ -670,7 +676,7 @@ export function AdminSettingsPage() {
                     <div className="max-h-28 overflow-y-auto space-y-1 border-t pt-2 text-amber-600 dark:text-amber-400">
                       <p className="flex items-center gap-1 font-medium">
                         <AlertTriangle className="h-3.5 w-3.5" />
-                        D1 中存在但 R2 缺失的 Key：
+                        {t('missingKeys')}
                       </p>
                       {reconcileReport.missingInR2.map((k) => (
                         <p key={k} className="truncate font-mono">
@@ -693,7 +699,7 @@ export function AdminSettingsPage() {
                   className="gap-1.5"
                 >
                   <SearchCheck className="h-4 w-4" />
-                  {scanReconcileMutation.isPending ? '扫描中...' : '扫描对账'}
+                  {scanReconcileMutation.isPending ? t('scanning') : t('scan')}
                 </Button>
 
                 {reconcileReport && reconcileReport.orphanKeys.length > 0 ? (
@@ -708,20 +714,20 @@ export function AdminSettingsPage() {
                         className="gap-1.5"
                       >
                         <Trash2 className="h-4 w-4" />
-                        清理孤儿 ({reconcileReport.orphanKeys.length})
+                        {t('cleanupOrphans', { n: reconcileReport.orphanKeys.length })}
                       </Button>
                     </AlertDialogTrigger>
                     <AlertDialogContent>
                       <AlertDialogHeader>
                         <AlertDialogTitle>
-                          确认清理 {reconcileReport.orphanKeys.length} 个孤儿对象？
+                          {t('cleanupTitle', { n: reconcileReport.orphanKeys.length })}
                         </AlertDialogTitle>
                         <AlertDialogDescription>
-                          将永久删除未登记的 {formatBytes(reconcileReport.orphanBytes)} R2 对象。
+                          {t('cleanupDesc', { bytes: formatBytes(reconcileReport.orphanBytes) })}
                         </AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter>
-                        <AlertDialogCancel>取消</AlertDialogCancel>
+                        <AlertDialogCancel>{tc('cancel')}</AlertDialogCancel>
                         <AlertDialogAction
                           variant="destructive"
                           data-testid="confirm-cleanup-orphans"
@@ -731,7 +737,7 @@ export function AdminSettingsPage() {
                             )
                           }
                         >
-                          确认清理
+                          {t('confirmCleanup')}
                         </AlertDialogAction>
                       </AlertDialogFooter>
                     </AlertDialogContent>

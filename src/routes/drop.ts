@@ -11,6 +11,7 @@ import {
   renderMarkdownViewerHtml,
   type DirectoryEntryItem,
 } from '../lib/markdown-page';
+import { localeFromAcceptLanguage } from '../lib/page-i18n';
 import { getDiagramKind, isBrowserUserAgent, isMarkdownPath, isSandboxMime } from '../lib/mime';
 import { hasRawTraversalAttempt, normalizeRelativePath } from '../lib/path';
 import { parseHttpRange } from '../lib/r2';
@@ -167,9 +168,11 @@ async function serveFileItem(
       downloadHref: dlUrl.pathname + dlUrl.search,
       archiveHref,
       markdownText: mdText,
+      locale: localeFromAcceptLanguage(c.req.header('accept-language')),
     });
     const headers = new Headers();
     headers.set('Content-Type', 'text/html; charset=utf-8');
+    headers.set('Vary', 'Accept-Language');
     applyDropSecurityHeaders(headers, 'text/html', isPublic);
     return new Response(html, { status: 200, headers });
   }
@@ -395,9 +398,11 @@ async function handleDropRequest(c: Context<AppEnv>): Promise<Response> {
     entries,
     parentHref: normalizedSub ? `../${ticketQuery}` : null,
     archiveHref,
+    locale: localeFromAcceptLanguage(c.req.header('accept-language')),
   });
   const headers = new Headers();
   headers.set('Content-Type', 'text/html; charset=utf-8');
+  headers.set('Vary', 'Accept-Language');
   applyDropSecurityHeaders(headers, 'text/html', isPublic);
   return new Response(c.req.method === 'HEAD' ? null : html, { status: 200, headers });
 }

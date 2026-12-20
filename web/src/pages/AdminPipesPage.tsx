@@ -31,6 +31,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { t } from '@/i18n/messages/admin-pipes';
+import { tc } from '@/i18n/messages/common';
 import { api } from '@/lib/api';
 import { formatBytes, formatRelativeTime, formatTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -67,7 +69,7 @@ export function AdminPipesPage() {
       const res = await api.pipes.$post({ json: { id: id || undefined } });
       if (!res.ok) {
         const err = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error || '创建管道失败');
+        throw new Error(err.error || t('createPipeFailed'));
       }
       return res.json();
     },
@@ -76,13 +78,13 @@ export function AdminPipesPage() {
       queryClient.invalidateQueries({ queryKey: ['admin', 'pipes'] });
       toast.success(
         data.created
-          ? `管道 /pipe/${data.id} 已创建`
-          : `已打开现有管道 /pipe/${data.id}`
+          ? t('pipeCreated', { id: data.id })
+          : t('pipeOpened', { id: data.id })
       );
       navigate(`/pipe/${encodeURIComponent(data.id)}`);
     },
     onError: (err) => {
-      toast.error((err as Error).message || '创建管道失败');
+      toast.error((err as Error).message || t('createPipeFailed'));
     },
   });
 
@@ -90,16 +92,16 @@ export function AdminPipesPage() {
     mutationFn: async (id: string) => {
       setBusyPipeId(id);
       const res = await api.admin.pipes[':id'].close.$post({ param: { id } });
-      if (!res.ok) throw new Error('关闭管道失败');
+      if (!res.ok) throw new Error(t('closePipeFailed'));
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'pipes'] });
       queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
-      toast.success('管道已关闭并归档');
+      toast.success(t('pipeClosed'));
     },
     onError: (err) => {
-      toast.error((err as Error).message || '关闭管道失败');
+      toast.error((err as Error).message || t('closePipeFailed'));
     },
     onSettled: () => setBusyPipeId(null),
   });
@@ -108,16 +110,16 @@ export function AdminPipesPage() {
     mutationFn: async (id: string) => {
       setBusyPipeId(id);
       const res = await api.admin.pipes[':id'].$delete({ param: { id } });
-      if (!res.ok) throw new Error('删除管道失败');
+      if (!res.ok) throw new Error(t('deletePipeFailed'));
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'pipes'] });
       queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
-      toast.success('管道及 R2 归档已删除');
+      toast.success(t('pipeDeleted'));
     },
     onError: (err) => {
-      toast.error((err as Error).message || '删除管道失败');
+      toast.error((err as Error).message || t('deletePipeFailed'));
     },
     onSettled: () => setBusyPipeId(null),
   });
@@ -132,10 +134,10 @@ export function AdminPipesPage() {
     try {
       await navigator.clipboard.writeText(url);
       setCopiedId(id);
-      toast.success('管道链接已复制');
+      toast.success(t('linkCopied'));
       setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1500);
     } catch {
-      toast.error('复制失败');
+      toast.error(tc('copyFailed'));
     }
   }
 
@@ -172,7 +174,7 @@ export function AdminPipesPage() {
           className="h-8 gap-1.5 text-xs"
         >
           <RefreshCw className={cn('h-3.5 w-3.5', pipesQuery.isFetching && 'animate-spin')} />
-          刷新
+          {tc('refresh')}
         </Button>
       </div>
 
@@ -183,7 +185,7 @@ export function AdminPipesPage() {
             <Input
               value={newPipeId}
               onChange={(e) => setNewPipeId(e.target.value)}
-              placeholder="输入管道名称（留空自动生成）"
+              placeholder={t('newPipePlaceholder')}
               className="flex-1 font-mono text-sm"
               data-testid="admin-new-pipe-input"
             />
@@ -198,12 +200,12 @@ export function AdminPipesPage() {
               ) : (
                 <Plus className="h-4 w-4" />
               )}
-              创建并打开
+              {t('createAndOpen')}
             </Button>
           </form>
           {sanitizedPreview && sanitizedPreview !== newPipeId.trim() ? (
             <p className="text-[11px] text-muted-foreground font-mono">
-              规范化路径：/pipe/{sanitizedPreview}
+              {t('normalizedPath', { id: sanitizedPreview })}
             </p>
           ) : null}
         </CardContent>
@@ -213,13 +215,13 @@ export function AdminPipesPage() {
       <Card className="py-4 gap-3">
         <CardHeader className="px-4 sm:px-5 pb-0 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle className="text-base">全部管道 ({allItems.length})</CardTitle>
+            <CardTitle className="text-base">{t('allPipes', { n: allItems.length })}</CardTitle>
             <div className="flex items-center gap-1 rounded-lg border p-0.5 text-xs">
               {(
                 [
-                  ['all', `全部 (${allItems.length})`],
-                  ['active', `活跃 (${activeCount})`],
-                  ['closed', `已关闭 (${closedCount})`],
+                  ['all', t('filterAll', { n: allItems.length })],
+                  ['active', t('filterActive', { n: activeCount })],
+                  ['closed', t('filterClosed', { n: closedCount })],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -244,13 +246,13 @@ export function AdminPipesPage() {
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索管道名称..."
+              placeholder={t('searchPlaceholder')}
               className="h-8 pl-8 pr-8 text-xs font-mono"
             />
             {search ? (
               <button
                 type="button"
-                aria-label="清空搜索"
+                aria-label={t('clearSearch')}
                 onClick={() => setSearch('')}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               >
@@ -269,14 +271,14 @@ export function AdminPipesPage() {
             </div>
           ) : pipesQuery.isError ? (
             <div className="flex flex-col items-center gap-2 py-10 text-sm text-muted-foreground">
-              <p>加载管道列表失败</p>
+              <p>{t('loadListFailed')}</p>
               <Button variant="outline" size="sm" onClick={() => pipesQuery.refetch()}>
-                重试
+                {tc('retry')}
               </Button>
             </div>
           ) : filteredItems.length === 0 ? (
             <div className="py-10 text-center text-sm text-muted-foreground">
-              {allItems.length === 0 ? '暂无管道记录' : '无匹配的管道'}
+              {allItems.length === 0 ? t('noPipes') : t('noMatches')}
             </div>
           ) : (
             filteredItems.map((pipe) => {
@@ -302,19 +304,19 @@ export function AdminPipesPage() {
                         /pipe/{pipe.id}
                       </Link>
                       <Badge variant={pipe.status === 'active' ? 'default' : 'secondary'}>
-                        {pipe.status === 'active' ? '活跃中' : '已关闭'}
+                        {pipe.status === 'active' ? t('statusActive') : t('statusClosed')}
                       </Badge>
-                      {pipe.isAnon ? <Badge variant="outline">匿名</Badge> : null}
+                      {pipe.isAnon ? <Badge variant="outline">{t('anonymous')}</Badge> : null}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
-                      <span>写入 {formatBytes(pipe.totalBytesWritten)}</span>
-                      {pipe.r2Key ? <span>归档 {formatBytes(pipe.r2SizeBytes)}</span> : null}
+                      <span>{t('written', { size: formatBytes(pipe.totalBytesWritten) })}</span>
+                      {pipe.r2Key ? <span>{t('archived', { size: formatBytes(pipe.r2SizeBytes) })}</span> : null}
                       <span title={formatTime(pipe.createdAt)}>
-                        创建于 {formatRelativeTime(pipe.createdAt)}
+                        {t('createdAt', { time: formatRelativeTime(pipe.createdAt) })}
                       </span>
                       {pipe.closedAt ? (
                         <span title={formatTime(pipe.closedAt)}>
-                          关闭于 {formatRelativeTime(pipe.closedAt)}
+                          {t('closedAt', { time: formatRelativeTime(pipe.closedAt) })}
                         </span>
                       ) : null}
                     </div>
@@ -333,13 +335,13 @@ export function AdminPipesPage() {
                       ) : (
                         <Copy className="h-3.5 w-3.5" />
                       )}
-                      复制
+                      {tc('copy')}
                     </Button>
 
                     <Button asChild variant="outline" size="sm" className="h-8 gap-1 px-2.5 text-xs">
                       <Link href={`/pipe/${encodeURIComponent(pipe.id)}`}>
                         <ExternalLink className="h-3.5 w-3.5" />
-                        控制台
+                        {t('console')}
                       </Link>
                     </Button>
 
@@ -350,7 +352,7 @@ export function AdminPipesPage() {
                           download={`${pipe.id}.bin`}
                         >
                           <Download className="h-3.5 w-3.5" />
-                          归档
+                          {t('archive')}
                         </a>
                       </Button>
                     ) : null}
@@ -370,23 +372,23 @@ export function AdminPipesPage() {
                             ) : (
                               <PowerOff className="h-3.5 w-3.5" />
                             )}
-                            关闭
+                            {t('closePipe')}
                           </Button>
                         </AlertDialogTrigger>
                         <AlertDialogContent>
                           <AlertDialogHeader>
-                            <AlertDialogTitle>关闭管道 /pipe/{pipe.id}？</AlertDialogTitle>
+                            <AlertDialogTitle>{t('closeConfirmTitle', { id: pipe.id })}</AlertDialogTitle>
                             <AlertDialogDescription>
-                              关闭后将归档数据至 R2 并终止所有连接。
+                              {t('closeConfirmDesc')}
                             </AlertDialogDescription>
                           </AlertDialogHeader>
                           <AlertDialogFooter>
-                            <AlertDialogCancel>取消</AlertDialogCancel>
+                            <AlertDialogCancel>{tc('cancel')}</AlertDialogCancel>
                             <AlertDialogAction
                               variant="destructive"
                               onClick={() => closeMutation.mutate(pipe.id)}
                             >
-                              确认关闭
+                              {t('confirmClose')}
                             </AlertDialogAction>
                           </AlertDialogFooter>
                         </AlertDialogContent>
@@ -400,7 +402,7 @@ export function AdminPipesPage() {
                           variant="ghost"
                           size="icon"
                           disabled={isBusy}
-                          aria-label={`删除管道 ${pipe.id}`}
+                          aria-label={t('deleteAria', { id: pipe.id })}
                           className="h-8 w-8 text-muted-foreground hover:text-destructive"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -408,18 +410,18 @@ export function AdminPipesPage() {
                       </AlertDialogTrigger>
                       <AlertDialogContent>
                         <AlertDialogHeader>
-                          <AlertDialogTitle>删除管道 /pipe/{pipe.id}？</AlertDialogTitle>
+                          <AlertDialogTitle>{t('deleteConfirmTitle', { id: pipe.id })}</AlertDialogTitle>
                           <AlertDialogDescription>
-                            将永久删除管道记录及关联的 R2 归档数据，操作不可恢复。
+                            {t('deleteConfirmDesc')}
                           </AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>
-                          <AlertDialogCancel>取消</AlertDialogCancel>
+                          <AlertDialogCancel>{tc('cancel')}</AlertDialogCancel>
                           <AlertDialogAction
                             variant="destructive"
                             onClick={() => deleteMutation.mutate(pipe.id)}
                           >
-                            确认删除
+                            {t('confirmDelete')}
                           </AlertDialogAction>
                         </AlertDialogFooter>
                       </AlertDialogContent>

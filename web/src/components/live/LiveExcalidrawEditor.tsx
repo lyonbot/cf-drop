@@ -31,11 +31,15 @@ import {
   type LucideIconDragPayload,
 } from '@/components/live/ExcalidrawIconPicker';
 import { useYjsWsBinding } from '@/hooks/use-yjs-ws-binding';
+import { locale } from '@/i18n';
+import { t } from '@/i18n/messages/live-editors';
 import {
   loadExcalidrawLibrary,
   saveExcalidrawLibrary,
 } from '@/lib/excalidraw-wireframe-lib';
 import { useTheme } from '@/lib/theme';
+
+const EXCALIDRAW_LANG_CODE = { en: 'en', zh: 'zh-CN', ja: 'ja-JP' }[locale];
 
 interface LiveExcalidrawEditorProps {
   ws: WebSocket | null;
@@ -186,7 +190,7 @@ export function LiveExcalidrawEditor({
         for (const [id, file] of Object.entries(files)) {
           if (yFiles.has(id)) continue;
           if (file.dataURL.length > EXCALIDRAW_MAX_FILE_BYTES) {
-            toast.error('图片超过 1MB，未同步给其他人');
+            toast.error(t('imageTooLarge'));
             continue;
           }
           yFiles.set(id, file);
@@ -263,6 +267,7 @@ export function LiveExcalidrawEditor({
         onLibraryChange={saveExcalidrawLibrary}
         renderTopRightUI={renderTopRightUI}
         theme={excalidrawTheme}
+        langCode={EXCALIDRAW_LANG_CODE}
         viewModeEnabled={readOnly}
         isCollaborating
         onChange={handleChange as never}

@@ -1,3 +1,5 @@
+import { PAGE_HTML_LANG, PAGE_STRINGS, type PageLocale } from './page-i18n';
+
 function escapeHtml(str: string): string {
   return str
     .replace(/&/g, '&amp;')
@@ -21,7 +23,10 @@ export function renderDirectoryIndexHtml(opts: {
   entries: DirectoryEntryItem[];
   parentHref?: string | null;
   archiveHref?: string;
+  locale?: PageLocale;
 }): string {
+  const locale = opts.locale ?? 'en';
+  const s = PAGE_STRINGS[locale];
   const parts = opts.dirPath.split('/').filter(Boolean);
   const rootBack = parts.length > 0 ? '../'.repeat(parts.length) : './';
   const breadcrumbs = [
@@ -36,8 +41,8 @@ export function renderDirectoryIndexHtml(opts: {
   const dirCount = opts.entries.filter((e) => e.isDir).length;
   const totalBytes = opts.entries.reduce((acc, e) => acc + (e.sizeBytes ?? 0), 0);
   const summaryParts: string[] = [];
-  if (dirCount > 0) summaryParts.push(`${dirCount} 个目录`);
-  if (fileCount > 0) summaryParts.push(`${fileCount} 个文件`);
+  if (dirCount > 0) summaryParts.push(s.dirs(dirCount));
+  if (fileCount > 0) summaryParts.push(s.files(fileCount));
   if (totalBytes > 0) summaryParts.push(formatBytesSimple(totalBytes));
 
   const rows = opts.entries
@@ -45,7 +50,7 @@ export function renderDirectoryIndexHtml(opts: {
       const icon = entry.isDir ? '📁' : '📄';
       const sizeText = entry.isDir ? '-' : formatBytesSimple(entry.sizeBytes ?? 0);
       const dlHtml = entry.downloadHref
-        ? `<a class="dl" href="${escapeHtml(entry.downloadHref)}">下载</a>`
+        ? `<a class="dl" href="${escapeHtml(entry.downloadHref)}">${escapeHtml(s.download)}</a>`
         : '';
       return `<tr>
         <td class="name-cell"><a href="${escapeHtml(entry.href)}">${icon} ${escapeHtml(entry.name)}</a></td>
@@ -60,11 +65,11 @@ export function renderDirectoryIndexHtml(opts: {
     : '';
 
   const archiveLink = opts.archiveHref
-    ? `<a class="dl" href="${escapeHtml(opts.archiveHref)}">下载(打包)</a>`
+    ? `<a class="dl" href="${escapeHtml(opts.archiveHref)}">${escapeHtml(s.downloadArchive)}</a>`
     : '';
 
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="${PAGE_HTML_LANG[locale]}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -109,7 +114,7 @@ export function renderDirectoryIndexHtml(opts: {
     </header>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>名称</th><th class="size">大小</th><th class="act"></th></tr></thead>
+        <thead><tr><th>${escapeHtml(s.name)}</th><th class="size">${escapeHtml(s.size)}</th><th class="act"></th></tr></thead>
         <tbody>
           ${parentRow}
           ${rows}
@@ -127,17 +132,20 @@ export function renderMarkdownViewerHtml(opts: {
   downloadHref?: string;
   archiveHref?: string;
   markdownText: string;
+  locale?: PageLocale;
 }): string {
+  const locale = opts.locale ?? 'en';
+  const s = PAGE_STRINGS[locale];
   const safeJson = JSON.stringify(opts.markdownText).replace(/</g, '\\u003c');
   const dlLink = opts.downloadHref
-    ? `<a class="btn" href="${escapeHtml(opts.downloadHref)}">下载</a>`
+    ? `<a class="btn" href="${escapeHtml(opts.downloadHref)}">${escapeHtml(s.download)}</a>`
     : '';
   const archiveLink = opts.archiveHref
-    ? `<a class="btn" href="${escapeHtml(opts.archiveHref)}">下载(打包)</a>`
+    ? `<a class="btn" href="${escapeHtml(opts.archiveHref)}">${escapeHtml(s.downloadArchive)}</a>`
     : '';
 
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="${PAGE_HTML_LANG[locale]}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -189,7 +197,7 @@ export function renderMarkdownViewerHtml(opts: {
   <div class="bar">
     <span class="bar-title">${escapeHtml(opts.title)}</span>
     <div class="actions">
-      <button type="button" class="btn" id="copy-raw-btn">复制原文</button>
+      <button type="button" class="btn" id="copy-raw-btn">${escapeHtml(s.copySource)}</button>
       <a class="btn" href="${escapeHtml(opts.rawHref)}">Raw</a>
       ${dlLink}
       ${archiveLink}
@@ -199,13 +207,15 @@ export function renderMarkdownViewerHtml(opts: {
   <script>
     (function () {
       var src = ${safeJson};
+      var copyLabel = ${JSON.stringify(s.copySource)};
+      var copiedLabel = ${JSON.stringify(s.copied)};
       var copyBtn = document.getElementById('copy-raw-btn');
       if (copyBtn) {
         copyBtn.addEventListener('click', function () {
           if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(src).then(function () {
-              copyBtn.textContent = '已复制';
-              setTimeout(function () { copyBtn.textContent = '复制原文'; }, 1500);
+              copyBtn.textContent = copiedLabel;
+              setTimeout(function () { copyBtn.textContent = copyLabel; }, 1500);
             }).catch(function () {});
           }
         });

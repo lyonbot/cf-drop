@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Download, FileCode, Loader2 } from 'lucide-react';
 import { lazy, Suspense } from 'react';
 import { Button } from '@/components/ui/button';
+import { t } from '@/i18n/messages/shell';
 
 const ExcalidrawPreview = lazy(() => import('@/components/drop/ExcalidrawPreview'));
 const DrawioPreview = lazy(() => import('@/components/drop/DrawioPreview'));
@@ -25,7 +26,7 @@ export function SharePreviewPage({ kind, fileName }: { kind: 'excalidraw' | 'dra
     queryKey: ['share-preview', pathname, search],
     queryFn: async () => {
       const res = await fetch(rawUrl, { credentials: 'include' });
-      if (!res.ok) throw new Error(res.status === 404 ? '文件不存在' : `加载失败 (${res.status})`);
+      if (!res.ok) throw new Error(res.status === 404 ? t('fileNotFound') : t('loadFailedStatus', { status: res.status }));
       return res.text();
     },
   });
@@ -40,13 +41,13 @@ export function SharePreviewPage({ kind, fileName }: { kind: 'excalidraw' | 'dra
           <Button asChild variant="outline" size="sm" className="h-7 gap-1 px-2 text-xs">
             <a href={rawUrl} target="_blank" rel="noreferrer">
               <FileCode className="h-3 w-3" />
-              查看源文件
+              {t('viewSource')}
             </a>
           </Button>
           <Button asChild variant="outline" size="sm" className="h-7 gap-1 px-2 text-xs">
             <a href={downloadUrl}>
               <Download className="h-3 w-3" />
-              下载源文件
+              {t('downloadSource')}
             </a>
           </Button>
         </div>
@@ -55,7 +56,7 @@ export function SharePreviewPage({ kind, fileName }: { kind: 'excalidraw' | 'dra
         {query.isLoading ? (
           <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
-            正在加载...
+            {t('loading')}
           </div>
         ) : query.isError ? (
           <div className="flex h-full items-center justify-center text-sm text-destructive">
@@ -66,7 +67,7 @@ export function SharePreviewPage({ kind, fileName }: { kind: 'excalidraw' | 'dra
             fallback={
               <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                正在渲染...
+                {t('rendering')}
               </div>
             }
           >

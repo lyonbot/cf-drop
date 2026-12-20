@@ -48,6 +48,8 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
+import { t } from '@/i18n/messages/pipe';
+import { tc } from '@/i18n/messages/common';
 import { api } from '@/lib/api';
 import { formatBytes, formatRelativeTime, formatTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -82,7 +84,7 @@ function parseHexInput(input: string): Uint8Array {
   const cleaned = input.replace(/0x/gi, '').replace(/[^0-9a-fA-F]/g, '');
   if (!cleaned) return new Uint8Array(0);
   if (cleaned.length % 2 !== 0) {
-    throw new Error('Hex 长度须为偶数');
+    throw new Error(t('hexOddLength'));
   }
   const out = new Uint8Array(cleaned.length / 2);
   for (let i = 0; i < out.length; i++) {
@@ -312,13 +314,13 @@ export function PipeConsole({
       const res = await api.pipes.$post({ json: { id: pipeId } });
       if (!res.ok) {
         const err = (await res.json().catch(() => ({}))) as { error?: string };
-        toast.error(err.error || '创建 Pipe 失败');
+        toast.error(err.error || t('createPipeFailed'));
         return;
       }
       await queryClient.invalidateQueries({ queryKey: ['pipe', 'info', pipeId] });
-      toast.success(`管道 /pipe/${pipeId} 已创建`);
+      toast.success(t('pipeCreated', { id: pipeId }));
     } catch {
-      toast.error('创建失败');
+      toast.error(t('createFailed'));
     } finally {
       setCreatingHere(false);
     }
@@ -339,7 +341,7 @@ export function PipeConsole({
 
     if (!res.ok) {
       const err = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(err.error || `写入失败 (${res.status})`);
+      throw new Error(err.error || t('writeFailed', { status: res.status }));
     }
     return true;
   }
@@ -355,9 +357,9 @@ export function PipeConsole({
       await putBytesToPipe(payloadBytes);
       setWriteInput('');
       void queryClient.invalidateQueries({ queryKey: ['pipe', 'info', pipeId] });
-      toast.success(`已写入 ${formatBytes(payloadBytes.byteLength)}`);
+      toast.success(t('writtenBytes', { size: formatBytes(payloadBytes.byteLength) }));
     } catch (err) {
-      toast.error((err as Error).message || '发送失败');
+      toast.error((err as Error).message || t('sendFailed'));
     } finally {
       setSending(false);
     }
@@ -372,9 +374,9 @@ export function PipeConsole({
       const buf = new Uint8Array(await file.arrayBuffer());
       await putBytesToPipe(buf);
       void queryClient.invalidateQueries({ queryKey: ['pipe', 'info', pipeId] });
-      toast.success(`已写入文件 ${file.name} (${formatBytes(buf.byteLength)})`);
+      toast.success(t('fileWritten', { name: file.name, size: formatBytes(buf.byteLength) }));
     } catch (err) {
-      toast.error((err as Error).message || '写入文件失败');
+      toast.error((err as Error).message || t('writeFileFailed'));
     } finally {
       setSending(false);
     }
@@ -386,14 +388,14 @@ export function PipeConsole({
     try {
       const res = await api.admin.pipes[':id'].close.$post({ param: { id: pipeId } });
       if (!res.ok) {
-        toast.error('关闭管道失败');
+        toast.error(t('closePipeFailed'));
         return;
       }
       await queryClient.invalidateQueries({ queryKey: ['pipe', 'info', pipeId] });
       await queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
-      toast.success('管道已关闭并归档至 R2');
+      toast.success(t('pipeClosedArchived'));
     } catch {
-      toast.error('关闭管道失败');
+      toast.error(t('closePipeFailed'));
     } finally {
       setClosingPipe(false);
     }
@@ -402,7 +404,7 @@ export function PipeConsole({
   async function handleCopy(key: string, value: string, label: string) {
     const ok = await copyText(value);
     if (!ok) {
-      toast.error('复制失败');
+      toast.error(tc('copyFailed'));
       return;
     }
     setCopiedKey(key);
@@ -427,7 +429,7 @@ export function PipeConsole({
       <Card>
         <CardContent className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" />
-          正在连接管道...
+          {t('connecting')}
         </CardContent>
       </Card>
     );
@@ -437,9 +439,9 @@ export function PipeConsole({
     return (
       <Card>
         <CardContent className="flex flex-col items-center justify-center gap-3 py-12 text-center">
-          <p className="text-sm text-muted-foreground">加载管道信息失败</p>
+          <p className="text-sm text-muted-foreground">{t('loadInfoFailed')}</p>
           <Button variant="outline" size="sm" onClick={() => infoQuery.refetch()}>
-            重试
+            {tc('retry')}
           </Button>
         </CardContent>
       </Card>
@@ -452,12 +454,12 @@ export function PipeConsole({
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-lg">
             <Radio className="h-5 w-5 text-muted-foreground" />
-            管道 /{pipeId} 尚未创建
+            {t('notCreatedTitle', { id: pipeId })}
           </CardTitle>
           <CardDescription>
             {isAdmin || canCreateAnon
-              ? '点击下方按钮即可初始化实时字节流管道。'
-              : '未开放匿名创建管道，请先登录管理员账号。'}
+              ? t('notCreatedCanCreate')
+              : t('notCreatedNoAnon')}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex gap-2">
@@ -469,12 +471,12 @@ export function PipeConsole({
               className="gap-1.5"
             >
               {creatingHere ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              创建 /{pipeId}
+              {t('createHere', { id: pipeId })}
             </Button>
           ) : onOpenLogin ? (
             <Button variant="outline" onClick={onOpenLogin} className="gap-1.5">
               <Lock className="h-4 w-4" />
-              管理员登录
+              {t('adminLogin')}
             </Button>
           ) : null}
         </CardContent>
@@ -491,14 +493,14 @@ export function PipeConsole({
 
   const statusIndicator =
     streamState === 'live'
-      ? { color: 'bg-emerald-500 animate-pulse', text: '实时连接' }
+      ? { color: 'bg-emerald-500 animate-pulse', text: t('statusLive') }
       : streamState === 'connecting'
-        ? { color: 'bg-amber-500 animate-pulse', text: '连接中' }
+        ? { color: 'bg-amber-500 animate-pulse', text: t('statusConnecting') }
         : streamState === 'paused'
-          ? { color: 'bg-amber-500', text: '已暂停' }
+          ? { color: 'bg-amber-500', text: t('statusPaused') }
           : streamState === 'error'
-            ? { color: 'bg-destructive', text: '连接断开' }
-            : { color: 'bg-muted-foreground/50', text: '已结束' };
+            ? { color: 'bg-destructive', text: t('statusError') }
+            : { color: 'bg-muted-foreground/50', text: t('statusEnded') };
 
   return (
     <div className="space-y-4" data-testid="pipe-console">
@@ -519,11 +521,11 @@ export function PipeConsole({
                 data-testid="pipe-status-badge"
                 className="text-xs"
               >
-                {info.status === 'active' ? '活跃中' : '已关闭'}
+                {info.status === 'active' ? t('statusActive') : t('statusClosed')}
               </Badge>
               {info.isAnon ? (
                 <Badge variant="outline" className="text-xs">
-                  匿名
+                  {t('anonymous')}
                 </Badge>
               ) : null}
               <span className="text-xs text-muted-foreground">{statusIndicator.text}</span>
@@ -534,7 +536,7 @@ export function PipeConsole({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => handleCopy('url', pipeUrl, '管道链接已复制')}
+                onClick={() => handleCopy('url', pipeUrl, t('linkCopied'))}
                 className="h-8 gap-1.5 px-2.5 text-xs"
               >
                 {copiedKey === 'url' ? (
@@ -542,7 +544,7 @@ export function PipeConsole({
                 ) : (
                   <Copy className="h-3.5 w-3.5" />
                 )}
-                复制链接
+                {t('copyLink')}
               </Button>
 
               <Button
@@ -591,24 +593,24 @@ export function PipeConsole({
                       ) : (
                         <PowerOff className="h-3.5 w-3.5" />
                       )}
-                      关闭并归档
+                      {t('closeAndArchive')}
                     </Button>
                   </AlertDialogTrigger>
                   <AlertDialogContent>
                     <AlertDialogHeader>
-                      <AlertDialogTitle>关闭并归档管道？</AlertDialogTitle>
+                      <AlertDialogTitle>{t('closeConfirmTitle')}</AlertDialogTitle>
                       <AlertDialogDescription>
-                        将关闭 /pipe/{info.id} 的所有写入与订阅连接，并将流式数据归档至 R2，关闭后无法再次写入。
+                        {t('closeConfirmDesc', { id: info.id })}
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
-                      <AlertDialogCancel>取消</AlertDialogCancel>
+                      <AlertDialogCancel>{tc('cancel')}</AlertDialogCancel>
                       <AlertDialogAction
                         variant="destructive"
                         data-testid="confirm-close-pipe-button"
                         onClick={handleClosePipe}
                       >
-                        确认关闭
+                        {t('confirmClose')}
                       </AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
@@ -619,13 +621,13 @@ export function PipeConsole({
 
           {/* Telemetry Row */}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
-            <span>写入 {formatBytes(info.totalBytesWritten)}</span>
-            <span>缓冲 {formatBytes(info.bufferedBytes)} / 30 MB</span>
+            <span>{t('written', { size: formatBytes(info.totalBytesWritten) })}</span>
+            <span>{t('buffered', { size: formatBytes(info.bufferedBytes) })}</span>
             <span>
-              在线 {info.activeWriters} 写入 · {info.activeSubscribers} 订阅
+              {t('online', { writers: info.activeWriters, subscribers: info.activeSubscribers })}
             </span>
             <span title={formatTime(info.createdAt)}>
-              创建于 {formatRelativeTime(info.createdAt)}
+              {t('createdAt', { time: formatRelativeTime(info.createdAt) })}
             </span>
             {info.r2Key ? (
               <a
@@ -634,7 +636,7 @@ export function PipeConsole({
                 className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
               >
                 <Download className="h-3 w-3" />
-                下载归档 ({formatBytes(info.r2SizeBytes)})
+                {t('downloadArchive', { size: formatBytes(info.r2SizeBytes) })}
               </a>
             ) : null}
           </div>
@@ -644,16 +646,16 @@ export function PipeConsole({
             <Tabs defaultValue="replay" className="rounded-lg border bg-muted/30 p-3 gap-2">
               <TabsList className="h-8">
                 <TabsTrigger value="replay" className="text-xs px-2.5">
-                  实时回放
+                  {t('tabReplay')}
                 </TabsTrigger>
                 <TabsTrigger value="tail" className="text-xs px-2.5">
-                  仅看新增
+                  {t('tabTail')}
                 </TabsTrigger>
                 <TabsTrigger value="put" className="text-xs px-2.5">
-                  流式写入
+                  {t('tabPut')}
                 </TabsTrigger>
                 <TabsTrigger value="once" className="text-xs px-2.5">
-                  下载快照
+                  {t('tabOnce')}
                 </TabsTrigger>
               </TabsList>
               {(
@@ -673,8 +675,8 @@ export function PipeConsole({
                       type="button"
                       variant="outline"
                       size="icon"
-                      aria-label="复制命令"
-                      onClick={() => handleCopy(tabKey, cmd, 'CLI 命令已复制')}
+                      aria-label={t('copyCommand')}
+                      onClick={() => handleCopy(tabKey, cmd, t('commandCopied'))}
                       className="h-8 w-8 shrink-0"
                     >
                       {copiedKey === tabKey ? (
@@ -695,13 +697,13 @@ export function PipeConsole({
       <Card className="overflow-hidden py-0 gap-0">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-2">
           <div className="flex items-center gap-2 text-xs">
-            <span className="font-medium">实时输出流</span>
+            <span className="font-medium">{t('outputTitle')}</span>
             <span className="tabular-nums text-muted-foreground">
               ({formatBytes(combinedBytes.byteLength)})
             </span>
             {truncated ? (
               <Badge variant="outline" className="h-5 text-[10px] text-amber-600">
-                {isLargeClosedArchive ? '归档过大，仅预览头部' : '仅保留最近 2 MB'}
+                {isLargeClosedArchive ? t('truncatedLarge') : t('truncatedRecent')}
               </Badge>
             ) : null}
           </div>
@@ -716,7 +718,7 @@ export function PipeConsole({
                     onCheckedChange={setReplay}
                   />
                   <Label htmlFor="pipe-replay" className="cursor-pointer text-xs">
-                    回放历史
+                    {t('replayHistory')}
                   </Label>
                 </label>
 
@@ -728,7 +730,7 @@ export function PipeConsole({
                   className="h-7 gap-1 px-2 text-xs"
                 >
                   {streaming ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-                  {streaming ? '暂停' : '继续'}
+                  {streaming ? t('pause') : t('resume')}
                 </Button>
 
                 <Button
@@ -739,7 +741,7 @@ export function PipeConsole({
                   className="h-7 gap-1 px-2 text-xs"
                 >
                   <RotateCcw className="h-3 w-3" />
-                  重连
+                  {t('reconnect')}
                 </Button>
               </>
             ) : null}
@@ -751,10 +753,10 @@ export function PipeConsole({
                 size="sm"
                 onClick={() => setWrapLines((w) => !w)}
                 className="h-7 gap-1 px-2 text-xs"
-                title="切换自动换行"
+                title={t('toggleWrap')}
               >
                 <WrapText className="h-3 w-3" />
-                换行
+                {t('wrap')}
               </Button>
             ) : null}
 
@@ -763,7 +765,7 @@ export function PipeConsole({
               variant="ghost"
               size="sm"
               disabled={!renderedOutput}
-              onClick={() => handleCopy('output', renderedOutput, '输出内容已复制')}
+              onClick={() => handleCopy('output', renderedOutput, t('outputCopied'))}
               className="h-7 gap-1 px-2 text-xs"
             >
               {copiedKey === 'output' ? (
@@ -771,13 +773,13 @@ export function PipeConsole({
               ) : (
                 <Copy className="h-3 w-3" />
               )}
-              复制
+              {tc('copy')}
             </Button>
 
             <Button asChild variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs">
               <a href={`/pipe/${encodeURIComponent(info.id)}?once=1`} download={`${info.id}.bin`}>
                 <Download className="h-3 w-3" />
-                快照
+                {t('snapshot')}
               </a>
             </Button>
 
@@ -785,8 +787,8 @@ export function PipeConsole({
               type="button"
               variant="ghost"
               size="icon"
-              aria-label="清空输出"
-              title="清空输出"
+              aria-label={t('clearOutput')}
+              title={t('clearOutput')}
               onClick={() => {
                 setRawChunks([]);
                 setTruncated(false);
@@ -802,7 +804,7 @@ export function PipeConsole({
           {isLargeClosedArchive && !largeArchiveRequested ? (
             <div className="flex h-[320px] flex-col items-center justify-center gap-3 bg-zinc-950 p-6 text-center text-zinc-200">
               <p className="text-sm font-medium">
-                归档文件较大 ({formatBytes(info.r2SizeBytes)})，避免浏览器卡顿未自动加载全文
+                {t('largeArchive', { size: formatBytes(info.r2SizeBytes) })}
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <Button
@@ -811,7 +813,7 @@ export function PipeConsole({
                   size="sm"
                   onClick={() => setLargeArchiveRequested(true)}
                 >
-                  预览前 256 KB
+                  {t('previewHead')}
                 </Button>
                 <Button asChild size="sm" className="gap-1.5">
                   <a
@@ -819,7 +821,7 @@ export function PipeConsole({
                     download={`${info.id}.bin`}
                   >
                     <Download className="h-3.5 w-3.5" />
-                    下载完整归档
+                    {t('downloadFullArchive')}
                   </a>
                 </Button>
               </div>
@@ -841,8 +843,8 @@ export function PipeConsole({
               {renderedOutput || (
                 <span className="text-zinc-500">
                   {info.status === 'closed'
-                    ? '该管道归档为空'
-                    : '等待数据流入... 可在下方直接输入，或点击右上角 CLI 获取 curl 命令'}
+                    ? t('emptyArchive')
+                    : t('waiting')}
                 </span>
               )}
             </pre>
@@ -862,7 +864,7 @@ export function PipeConsole({
               className="absolute bottom-3 right-4 h-7 gap-1 rounded-full shadow-md text-xs"
             >
               <ArrowDown className="h-3 w-3" />
-              最新
+              {t('latest')}
             </Button>
           ) : null}
         </div>
@@ -873,7 +875,7 @@ export function PipeConsole({
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">
-                  {mode === 'hex' ? 'Hex 字节发送' : 'UTF-8 文本发送'}
+                  {mode === 'hex' ? t('sendHex') : t('sendText')}
                 </span>
                 {writeValidation.error ? (
                   <span className="text-destructive">{writeValidation.error}</span>
@@ -891,7 +893,7 @@ export function PipeConsole({
                       checked={appendNewline}
                       onCheckedChange={setAppendNewline}
                     />
-                    <span>末尾加 \n</span>
+                    <span>{t('appendNewline')}</span>
                   </label>
                 ) : null}
 
@@ -900,7 +902,7 @@ export function PipeConsole({
                     checked={enterToSend}
                     onCheckedChange={setEnterToSend}
                   />
-                  <span>Enter 发送</span>
+                  <span>{t('enterToSend')}</span>
                 </label>
 
                 <input
@@ -918,7 +920,7 @@ export function PipeConsole({
                   className="h-7 gap-1 px-2 text-xs"
                 >
                   <Upload className="h-3 w-3" />
-                  发送文件
+                  {t('sendFile')}
                 </Button>
               </div>
             </div>
@@ -932,10 +934,10 @@ export function PipeConsole({
                 onKeyDown={handleWriteKeyDown}
                 placeholder={
                   mode === 'hex'
-                    ? '例如: 48 65 6c 6c 6f 0a'
+                    ? t('hexPlaceholder')
                     : enterToSend
-                      ? '输入内容，按 Enter 发送...'
-                      : '输入内容，按 ⌘/Ctrl + Enter 发送...'
+                      ? t('placeholderEnter')
+                      : t('placeholderCmdEnter')
                 }
                 className="min-h-[76px] flex-1 resize-y font-mono text-xs"
                 data-testid="pipe-write-input"
@@ -954,13 +956,13 @@ export function PipeConsole({
                 ) : (
                   <Send className="h-4 w-4" />
                 )}
-                {sending ? '发送中...' : '写入管道'}
+                {sending ? t('sending') : t('writeToPipe')}
               </Button>
             </div>
           </div>
         ) : (
           <div className="border-t bg-muted/20 px-4 py-2.5 text-xs text-muted-foreground">
-            管道已关闭，仅支持查看或下载归档。
+            {t('closedNotice')}
           </div>
         )}
       </Card>

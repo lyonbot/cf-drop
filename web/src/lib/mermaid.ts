@@ -1,5 +1,6 @@
 // pele/lazy loads each diagram type as its own chunk on first use.
 import { PeleError, renderAsync } from 'pele/lazy';
+import { t } from '@/i18n/messages/drop';
 
 const LIGHT = `--pele-bg:#fff;--pele-fg:#18181b;--pele-muted:#71717a;--pele-line:#52525b;--pele-surface:#f4f4f5;--pele-surface-alt:#e4e4e7;--pele-border:#d4d4d8;--pele-accent:#2563eb;--pele-critical:#dc2626;`;
 const DARK = `--pele-bg:#202024;--pele-fg:#f4f4f5;--pele-muted:#a1a1aa;--pele-line:#d4d4d8;--pele-surface:#27272a;--pele-surface-alt:#3f3f46;--pele-border:#52525b;--pele-accent:#60a5fa;--pele-critical:#f87171;`;
@@ -45,7 +46,7 @@ export async function renderMermaidBlocks(root: HTMLElement): Promise<void> {
       } catch (error) {
         if (!(error instanceof PeleError)) throw error;
         holder.className = 'mermaid-error';
-        holder.textContent = `Mermaid 渲染失败：${error.message}`;
+        holder.textContent = t('mermaidFailed', { message: error.message });
       }
       // The block may have been replaced by a re-render while the chunk was loading.
       if (pre.parentNode) pre.parentNode.replaceChild(holder, pre);

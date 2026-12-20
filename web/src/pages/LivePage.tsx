@@ -60,6 +60,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useMediaQuery } from '@/hooks/use-media-query';
+import { t } from '@/i18n/messages/live';
+import { tc } from '@/i18n/messages/common';
 import { api } from '@/lib/api';
 import { useTheme } from '@/lib/theme';
 
@@ -80,7 +82,7 @@ function formatEditorLabel(editorType: LiveRoomInfo['editorType']): string {
   if (editorType === 'markdown') return 'Markdown';
   if (editorType === 'drawio') return 'draw.io';
   if (editorType === 'excalidraw') return 'Excalidraw';
-  return '白板（已停用）';
+  return t('editorRetired');
 }
 
 function guestSaveKeyStorage(liveId: string): string {
@@ -358,7 +360,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
         setSaving(false);
         setDirty(false);
         if (typeof msg.savedAt === 'number') setLastSavedAt(msg.savedAt);
-        toast.success('已保存至 R2');
+        toast.success(t('savedToR2'));
       } else if (type === 'save:key') {
         if (typeof msg.saveKey === 'string') {
           sessionStorage.setItem(guestSaveKeyStorage(liveId), msg.saveKey);
@@ -370,30 +372,30 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
           setSaveLocked(true);
           setHasGuestKey(false);
           sessionStorage.removeItem(guestSaveKeyStorage(liveId));
-          toast.error('管理员已修改此文件，你无法再保存');
+          toast.error(t('saveLockedToast'));
         } else {
           setHasGuestKey(false);
           sessionStorage.removeItem(guestSaveKeyStorage(liveId));
-          toast.error('保存凭证已失效，请再点一次保存');
+          toast.error(t('saveKeyExpired'));
         }
       } else if (type === 'room:renamed') {
         if (typeof msg.fileName === 'string') setFileNameOverride(msg.fileName);
         queryClient.invalidateQueries({ queryKey: ['live', 'info', liveId] });
       } else if (type === 'rename:error') {
         const reasons: Record<string, string> = {
-          'invalid-name': '文件名无效（不能含 / \\，长度 1-120）',
-          extension: '不能修改扩展名',
-          exists: '已存在同名文件',
-          forbidden: '没有重命名权限',
+          'invalid-name': t('renameInvalidName'),
+          extension: t('renameExtension'),
+          exists: t('renameExists'),
+          forbidden: t('renameForbidden'),
         };
-        toast.error(reasons[String(msg.reason)] ?? '重命名失败');
+        toast.error(reasons[String(msg.reason)] ?? t('renameFailed'));
       } else if (type === 'room:ended') {
         reconnectSuppressedRef.current = true;
         setSaving(false);
         setWsStatus('ended');
         setDirty(false);
         queryClient.invalidateQueries({ queryKey: ['live', 'info', liveId] });
-        toast.info('协作房间已结束并归档');
+        toast.info(t('roomEndedToast'));
       }
     };
 
@@ -477,7 +479,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
   async function handlePasswordSubmit(e: FormEvent) {
     e.preventDefault();
     if (!passwordInput.trim()) {
-      setPasswordError('请输入房间密码');
+      setPasswordError(t('passwordRequired'));
       return;
     }
     setVerifyingPassword(true);
@@ -497,8 +499,8 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
         const err = (await res.json().catch(() => ({}))) as { error?: string };
         const msg =
           err.error === 'Invalid room password'
-            ? '房间密码错误，请重试'
-            : err.error || '房间密码错误，请重试';
+            ? t('passwordWrong')
+            : err.error || t('passwordWrong');
         setPasswordError(msg);
         return;
       }
@@ -508,7 +510,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
       setTicket(data.ticket);
       setSessionId(data.sessionId);
     } catch {
-      setPasswordError('网络请求异常，请重试');
+      setPasswordError(t('passwordNetworkError'));
     } finally {
       setVerifyingPassword(false);
     }
@@ -517,7 +519,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
   function handleSaveNickname() {
     const trimmed = nicknameDraft.trim().slice(0, 24);
     if (!trimmed) {
-      toast.error('昵称不能为空');
+      toast.error(t('nicknameEmpty'));
       return;
     }
     setNickname(trimmed);
@@ -525,13 +527,13 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: 'presence:nickname', nickname: trimmed }));
     }
-    toast.success('昵称已更新');
+    toast.success(t('nicknameUpdated'));
   }
 
   function handleKickMember(targetSessionId: string) {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: 'admin:kick', sessionId: targetSessionId }));
-      toast.success('已移出该成员');
+      toast.success(t('memberRemoved'));
     }
   }
 
@@ -550,11 +552,11 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
     const url = `${window.location.origin}/live/${encodeURIComponent(liveId)}`;
     const ok = await copyText(url);
     if (!ok) {
-      toast.error('复制失败');
+      toast.error(tc('copyFailed'));
       return;
     }
     setCopiedLink(true);
-    toast.success('已复制协作链接');
+    toast.success(t('linkCopied'));
     setTimeout(() => setCopiedLink(false), 1800);
   }
 
@@ -568,7 +570,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
       <div className="flex h-dvh items-center justify-center bg-background">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" />
-          正在加载协作房间...
+          {t('loadingRoom')}
         </div>
       </div>
     );
@@ -579,16 +581,16 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
       <div className="flex h-dvh items-center justify-center bg-background p-4">
         <Card className="max-w-md w-full text-center">
           <CardHeader>
-            <CardTitle>加载协作房间失败</CardTitle>
-            <CardDescription>网络连接异常，请稍后重试。</CardDescription>
+            <CardTitle>{t('loadFailedTitle')}</CardTitle>
+            <CardDescription>{t('loadFailedDesc')}</CardDescription>
           </CardHeader>
           <CardContent className="flex justify-center gap-2">
             <Button asChild variant="outline" size="sm">
-              <Link href="/">返回首页</Link>
+              <Link href="/">{t('backHome')}</Link>
             </Button>
             <Button size="sm" onClick={() => infoQuery.refetch()} className="gap-1.5">
               <RefreshCw className="h-3.5 w-3.5" />
-              重试
+              {tc('retry')}
             </Button>
           </CardContent>
         </Card>
@@ -607,8 +609,8 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
             <div className="mb-2 rounded-full bg-muted p-3">
               <ShieldAlert className="h-6 w-6 text-amber-500" />
             </div>
-            <CardTitle>该文件已设为私有</CardTitle>
-            <CardDescription>仅管理员可访问此协作房间。</CardDescription>
+            <CardTitle>{t('privateTitle')}</CardTitle>
+            <CardDescription>{t('privateDesc')}</CardDescription>
           </CardHeader>
           <CardContent className="flex justify-center gap-2">
             <Button
@@ -616,10 +618,10 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
               onClick={onOpenLogin}
               data-testid="live-private-login-button"
             >
-              管理员登录
+              {t('adminLogin')}
             </Button>
             <Button asChild variant="outline" data-testid="live-private-home-button">
-              <Link href="/">返回首页</Link>
+              <Link href="/">{t('backHome')}</Link>
             </Button>
           </CardContent>
         </Card>
@@ -632,12 +634,12 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
       <div className="flex h-dvh items-center justify-center bg-background p-4">
         <Card className="max-w-md w-full text-center">
           <CardHeader>
-            <CardTitle>协作房间不存在</CardTitle>
-            <CardDescription>链接无效或原文件已被删除。</CardDescription>
+            <CardTitle>{t('notFoundTitle')}</CardTitle>
+            <CardDescription>{t('notFoundDesc')}</CardDescription>
           </CardHeader>
           <CardContent>
             <Button asChild variant="outline">
-              <Link href="/">返回首页</Link>
+              <Link href="/">{t('backHome')}</Link>
             </Button>
           </CardContent>
         </Card>
@@ -660,7 +662,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
               <Badge variant="secondary">{roomInfo.fileName}</Badge>
               <Badge variant="outline">{formatEditorLabel(roomInfo.editorType)}</Badge>
             </div>
-            <CardTitle>输入房间密码</CardTitle>
+            <CardTitle>{t('passwordTitle')}</CardTitle>
           </CardHeader>
           <CardContent>
             <form onSubmit={handlePasswordSubmit} className="space-y-3">
@@ -673,14 +675,14 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                     setPasswordInput(e.target.value);
                     if (passwordError) setPasswordError(null);
                   }}
-                  placeholder="房间密码..."
+                  placeholder={t('passwordPlaceholder')}
                   className="pr-10"
                   data-testid="live-password-input"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                  aria-label={showPassword ? t('hidePassword') : t('showPassword')}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -689,7 +691,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
               <Input
                 value={nicknameDraft}
                 onChange={(e) => setNicknameDraft(e.target.value)}
-                placeholder="你的显示昵称（可选）"
+                placeholder={t('nicknamePlaceholder')}
                 className="text-xs"
               />
               {passwordError ? (
@@ -699,7 +701,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
               ) : null}
               <div className="flex flex-col-reverse gap-2 sm:flex-row">
                 <Button asChild variant="outline" className="sm:w-28">
-                  <Link href="/">返回首页</Link>
+                  <Link href="/">{t('backHome')}</Link>
                 </Button>
                 <Button
                   type="submit"
@@ -707,7 +709,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                   disabled={verifyingPassword}
                   data-testid="live-password-submit"
                 >
-                  {verifyingPassword ? '验证中...' : '进入房间'}
+                  {verifyingPassword ? t('verifying') : t('enterRoom')}
                 </Button>
               </div>
             </form>
@@ -728,12 +730,12 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
             <div className="mb-2 rounded-full bg-destructive/10 p-3 text-destructive">
               <UserX className="h-6 w-6" />
             </div>
-            <CardTitle>已被移出协作房间</CardTitle>
-            <CardDescription>连接已终止。</CardDescription>
+            <CardTitle>{t('kickedTitle')}</CardTitle>
+            <CardDescription>{t('kickedDesc')}</CardDescription>
           </CardHeader>
           <CardContent>
             <Button asChild variant="outline" data-testid="live-kicked-home-button">
-              <Link href="/">返回首页</Link>
+              <Link href="/">{t('backHome')}</Link>
             </Button>
           </CardContent>
         </Card>
@@ -756,13 +758,13 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
   const statusLabel =
     wsStatus === 'connected'
       ? isMobile
-        ? '在线'
-        : '已连接'
+        ? t('statusOnline')
+        : t('statusConnected')
       : wsStatus === 'reconnecting'
-        ? '重连中'
+        ? t('statusReconnecting')
         : wsStatus === 'ended'
-          ? '已结束'
-          : '连接中';
+          ? t('statusEnded')
+          : t('statusConnecting');
 
   return (
     <div
@@ -778,8 +780,8 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
             size="icon"
             className="h-8 w-8 shrink-0"
             data-testid="live-exit-link"
-            aria-label={roomInfo.isAdmin ? '返回 Live 管理' : '返回首页'}
-            title={roomInfo.isAdmin ? '返回 Live 管理' : '返回首页'}
+            aria-label={roomInfo.isAdmin ? t('backToAdmin') : t('backHome')}
+            title={roomInfo.isAdmin ? t('backToAdmin') : t('backHome')}
           >
             <Link href={roomInfo.isAdmin ? '/admin/live' : '/'}>
               <ArrowLeft className="h-4 w-4" />
@@ -808,7 +810,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
             <button
               type="button"
               data-testid="live-filename"
-              title={`${displayFileName}（点击重命名）`}
+              title={t('clickToRename', { name: displayFileName })}
               onClick={() => {
                 setRenameDraft(displayFileName);
                 setRenaming(true);
@@ -868,8 +870,8 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                 size="sm"
                 className="h-8 gap-1.5 px-2"
                 data-testid="live-presence-trigger"
-                aria-label="在线成员与昵称"
-                title="在线成员与昵称"
+                aria-label={t('presence')}
+                title={t('presence')}
               >
                 <Users className="h-3.5 w-3.5" />
                 <span className="font-mono text-xs tabular-nums">{members.length || 1}</span>
@@ -878,9 +880,9 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
             <PopoverContent align="end" className="w-72 space-y-3" data-testid="live-presence-popover">
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-muted-foreground">我的显示昵称</span>
+                  <span className="font-medium text-muted-foreground">{t('myNickname')}</span>
                   <Badge variant={roomInfo.isAdmin ? 'default' : 'outline'}>
-                    {roomInfo.isAdmin ? '管理员' : '访客'}
+                    {roomInfo.isAdmin ? t('roleAdmin') : t('roleGuest')}
                   </Badge>
                 </div>
                 <div className="flex gap-1.5">
@@ -900,14 +902,14 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                     onClick={handleSaveNickname}
                     data-testid="live-nickname-save"
                   >
-                    保存
+                    {tc('save')}
                   </Button>
                 </div>
               </div>
 
               <div className="space-y-1.5 border-t pt-2">
                 <div className="text-xs font-medium text-muted-foreground">
-                  在线成员 ({members.length})
+                  {t('membersCount', { n: members.length })}
                 </div>
                 <div className="max-h-48 space-y-1 overflow-y-auto" data-testid="live-member-list">
                   {members.map((m) => (
@@ -919,10 +921,10 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                       <div className="flex items-center gap-1.5 min-w-0">
                         <span className="truncate font-medium">
                           {m.nickname}
-                          {m.sessionId === sessionId ? ' (我)' : ''}
+                          {m.sessionId === sessionId ? t('selfSuffix') : ''}
                         </span>
                         <Badge variant={m.isAdmin ? 'default' : 'outline'} className="h-4 px-1 text-[10px]">
-                          {m.isAdmin ? '管理员' : '访客'}
+                          {m.isAdmin ? t('roleAdmin') : t('roleGuest')}
                         </Badge>
                       </div>
                       {roomInfo.isAdmin && !m.isAdmin && m.sessionId !== sessionId ? (
@@ -935,7 +937,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                           className="h-6 px-1.5 text-xs text-destructive hover:bg-destructive/10"
                         >
                           <UserX className="h-3 w-3 mr-1" />
-                          移出
+                          {t('kick')}
                         </Button>
                       ) : null}
                     </div>
@@ -956,12 +958,12 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
             {copiedLink ? (
               <>
                 <Check className="h-3.5 w-3.5 text-emerald-500" />
-                已复制
+                {tc('copied')}
               </>
             ) : (
               <>
                 <Link2 className="h-3.5 w-3.5" />
-                复制链接
+                {t('copyLink')}
               </>
             )}
           </Button>
@@ -973,7 +975,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
             onClick={toggleTheme}
             data-testid="live-theme-toggle"
             className="hidden md:inline-flex h-8 w-8"
-            aria-label="切换主题"
+            aria-label={t('toggleTheme')}
           >
             {resolvedTheme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </Button>
@@ -987,7 +989,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
             className="h-8 gap-1.5 px-2.5 text-xs"
           >
             <MessageSquare className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">讨论</span>
+            <span className="hidden sm:inline">{t('chat')}</span>
             {unreadCount > 0 ? (
               <span
                 data-testid="live-chat-unread-badge"
@@ -1007,17 +1009,17 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                 {saving ? (
                   <>
                     <Loader2 className="h-3 w-3 animate-spin" />
-                    保存中...
+                    {tc('saving')}
                   </>
                 ) : dirty ? (
                   <>
                     <span className="h-2 w-2 rounded-full bg-amber-500" />
-                    未保存
+                    {t('unsaved')}
                   </>
                 ) : lastSavedAt ? (
-                  `已保存 ${dayjs(lastSavedAt).format('HH:mm')}`
+                  t('savedAt', { time: dayjs(lastSavedAt).format('HH:mm') })
                 ) : (
-                  '已同步'
+                  t('synced')
                 )}
               </span>
 
@@ -1028,9 +1030,9 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                 disabled={wsStatus !== 'connected' || saving || saveLocked}
                 onClick={handleSave}
                 data-testid="live-save-button"
-                aria-label="保存至 R2"
+                aria-label={t('saveToR2')}
                 title={
-                  saveLocked ? '管理员已修改此文件，无法再保存' : '保存至 R2 (⌘/Ctrl+S)'
+                  saveLocked ? t('saveLockedTitle') : t('saveToR2Shortcut')
                 }
                 className="relative h-8 gap-1.5 px-2.5 text-xs"
               >
@@ -1039,7 +1041,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                 ) : (
                   <Save className="h-3.5 w-3.5" />
                 )}
-                <span className="hidden sm:inline">保存</span>
+                <span className="hidden sm:inline">{tc('save')}</span>
                 {dirty && !saving ? (
                   <span className="sm:hidden absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-500" />
                 ) : null}
@@ -1055,7 +1057,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                   className="hidden md:inline-flex h-8 gap-1.5 px-2.5 text-xs"
                 >
                   <Power className="h-3.5 w-3.5" />
-                  结束房间
+                  {t('endRoom')}
                 </Button>
               ) : null}
             </>
@@ -1068,7 +1070,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                 variant="ghost"
                 size="icon"
                 className="md:hidden h-8 w-8"
-                aria-label="更多操作"
+                aria-label={t('moreActions')}
                 data-testid="live-mobile-more-button"
               >
                 <MoreVertical className="h-4 w-4" />
@@ -1077,7 +1079,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
             <DropdownMenuContent align="end">
               <DropdownMenuItem onClick={handleCopyLink}>
                 <Link2 className="h-4 w-4 mr-2" />
-                复制协作链接
+                {t('copyRoomLink')}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={toggleTheme}>
                 {resolvedTheme === 'dark' ? (
@@ -1085,7 +1087,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                 ) : (
                   <Moon className="h-4 w-4 mr-2" />
                 )}
-                切换主题
+                {t('toggleTheme')}
               </DropdownMenuItem>
               {roomInfo.isAdmin && !isEnded ? (
                 <>
@@ -1095,7 +1097,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                     className="text-destructive"
                   >
                     <Power className="h-4 w-4 mr-2" />
-                    结束并归档房间
+                    {t('endAndArchive')}
                   </DropdownMenuItem>
                 </>
               ) : null}
@@ -1108,19 +1110,19 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
       <AlertDialog open={endDialogOpen} onOpenChange={setEndDialogOpen}>
         <AlertDialogContent data-testid="live-end-room-dialog">
           <AlertDialogHeader>
-            <AlertDialogTitle>结束协作房间？</AlertDialogTitle>
+            <AlertDialogTitle>{t('endDialogTitle')}</AlertDialogTitle>
             <AlertDialogDescription>
-              将把当前最新内容写回原文件、归档讨论消息并断开所有连接（只读归档模式），操作不可撤销。
+              {t('endDialogDesc')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel data-testid="live-end-room-cancel">取消</AlertDialogCancel>
+            <AlertDialogCancel data-testid="live-end-room-cancel">{tc('cancel')}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               data-testid="live-end-room-confirm"
               onClick={handleEndRoom}
             >
-              确认结束并归档
+              {t('confirmEnd')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1137,7 +1139,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
               data-testid="live-reconnect-banner"
               className="shrink-0 border-b bg-amber-500/10 px-4 py-2 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2"
             >
-              <span>连接已断开，正在重连...</span>
+              <span>{t('reconnectBanner')}</span>
               <Button
                 type="button"
                 variant="outline"
@@ -1150,7 +1152,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                 data-testid="live-reconnect-now"
               >
                 <RefreshCw className="h-3 w-3 mr-1" />
-                立即重连
+                {t('reconnectNow')}
               </Button>
             </div>
           ) : null}
@@ -1162,7 +1164,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
             >
               <div className="flex items-center gap-2">
                 <Archive className="h-4 w-4 text-primary" />
-                <span>协作已结束（只读归档）</span>
+                <span>{t('endedBanner')}</span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Button
@@ -1178,7 +1180,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                     rel="noreferrer"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    下载文件
+                    {t('downloadFile')}
                   </a>
                 </Button>
                 {roomInfo.hasChatArchive ? (
@@ -1195,7 +1197,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                       rel="noreferrer"
                     >
                       <FileJson className="h-3.5 w-3.5" />
-                      讨论归档 (.jsonl)
+                      {t('chatArchive')}
                     </a>
                   </Button>
                 ) : null}
@@ -1210,7 +1212,7 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
                 className="flex flex-1 items-center justify-center text-sm text-muted-foreground"
               >
                 <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                加载 {formatEditorLabel(roomInfo.editorType)} 编辑器...
+                {t('loadingEditor', { editor: formatEditorLabel(roomInfo.editorType) })}
               </div>
             }
           >
@@ -1229,8 +1231,8 @@ export function LivePage({ liveId, onOpenLogin }: LivePageProps) {
               <div className="flex flex-1 items-center justify-center p-6 text-center">
                 <Card className="max-w-md w-full">
                   <CardHeader>
-                    <CardTitle>该白板类型已不再支持</CardTitle>
-                    <CardDescription>最新快照已保存，可点击上方按钮下载文件。</CardDescription>
+                    <CardTitle>{t('unsupportedTitle')}</CardTitle>
+                    <CardDescription>{t('unsupportedDesc')}</CardDescription>
                   </CardHeader>
                 </Card>
               </div>
