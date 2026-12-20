@@ -5,6 +5,11 @@ import { Loader2, Search, Shapes, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { type DragEvent, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '@/i18n/messages/live-editors';
+import {
+  DEFAULT_ICON_COLOR,
+  ICON_COLOR_PRESETS,
+  iconPreviewFilter,
+} from '@/lib/excalidraw-icon-color';
 
 export const LUCIDE_ICON_DRAG_MIME = 'application/x-cfdrop-lucide-icon';
 
@@ -55,26 +60,6 @@ interface ExcalidrawIconPickerProps {
 const MAX_VISIBLE_ICONS = 96;
 const ICON_SIZE_ON_CANVAS = 64;
 
-const COLOR_PRESETS_LIGHT = [
-  '#1e1e1e',
-  '#495057',
-  '#1971c2',
-  '#2f9e44',
-  '#e03131',
-  '#f08c00',
-  '#9c36b5',
-];
-
-const COLOR_PRESETS_DARK = [
-  '#f8f9fa',
-  '#adb5bd',
-  '#4dabf7',
-  '#51cf66',
-  '#ff6b6b',
-  '#fcc419',
-  '#cc5de8',
-];
-
 function svgElementToDataUrl(svgEl: SVGSVGElement, strokeColor: string): DataURL {
   const clone = svgEl.cloneNode(true) as SVGSVGElement;
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
@@ -82,6 +67,8 @@ function svgElementToDataUrl(svgEl: SVGSVGElement, strokeColor: string): DataURL
   clone.setAttribute('height', String(ICON_SIZE_ON_CANVAS));
   clone.setAttribute('stroke', strokeColor);
   clone.removeAttribute('class');
+  // The picker preview carries the dark-mode filter; the stored icon must not.
+  clone.removeAttribute('style');
 
   const xml = new XMLSerializer().serializeToString(clone);
   const bytes = new TextEncoder().encode(xml);
@@ -97,17 +84,10 @@ export function ExcalidrawIconPicker({ api, theme }: ExcalidrawIconPickerProps) 
   const [query, setQuery] = useState('');
   const [iconsMap, setIconsMap] = useState<Record<string, LucideIcon> | null>(null);
   const [loading, setLoading] = useState(false);
-  const [color, setColor] = useState(() => (theme === 'dark' ? '#f8f9fa' : '#1e1e1e'));
+  // Always a light-theme colour: the dark canvas inverts SVG icons like it inverts strokes,
+  // so storing the light value is what makes an icon follow the theme (see excalidraw-icon-color).
+  const [color, setColor] = useState<string>(DEFAULT_ICON_COLOR);
   const containerRef = useRef<HTMLDivElement>(null);
-
-  // Sync default ink color when theme changes if user hasn't picked a custom accent
-  useEffect(() => {
-    setColor((prev) => {
-      if (theme === 'dark' && prev === '#1e1e1e') return '#f8f9fa';
-      if (theme === 'light' && prev === '#f8f9fa') return '#1e1e1e';
-      return prev;
-    });
-  }, [theme]);
 
   // Lazy-load the full Lucide icon registry only when the picker is opened
   useEffect(() => {
@@ -190,7 +170,8 @@ export function ExcalidrawIconPicker({ api, theme }: ExcalidrawIconPickerProps) 
     [color]
   );
 
-  const presets = theme === 'dark' ? COLOR_PRESETS_DARK : COLOR_PRESETS_LIGHT;
+  // Show swatches and previews as they will look on the canvas in the current theme.
+  const previewFilter = iconPreviewFilter(theme);
 
   return (
     <div ref={containerRef} className="relative flex items-center">
@@ -236,19 +217,24 @@ export function ExcalidrawIconPicker({ api, theme }: ExcalidrawIconPickerProps) 
           <div className="flex items-center justify-between border-b border-black/10 px-3 py-2 dark:border-white/10">
             <span className="text-[11px] opacity-65">{t('iconColor')}</span>
             <div className="flex items-center gap-1.5">
-              {presets.map((preset) => (
+              {ICON_COLOR_PRESETS.map((preset) => (
                 <button
                   key={preset}
                   type="button"
                   onClick={() => setColor(preset)}
                   aria-label={t('pickColor', { color: preset })}
-                  className={`h-4 w-4 rounded-full border transition ${
+                  aria-pressed={color === preset}
+                  className={`h-4 w-4 overflow-hidden rounded-full border transition ${
                     color === preset
                       ? 'scale-110 ring-2 ring-blue-500 ring-offset-1 dark:ring-offset-zinc-900'
                       : 'border-black/20 dark:border-white/25'
                   }`}
-                  style={{ backgroundColor: preset }}
-                />
+                >
+                  <span
+                    className="block h-full w-full"
+                    style={{ backgroundColor: preset, filter: previewFilter }}
+                  />
+                </button>
               ))}
             </div>
           </div>
@@ -277,7 +263,7 @@ export function ExcalidrawIconPicker({ api, theme }: ExcalidrawIconPickerProps) 
                       className="flex h-10 w-full cursor-grab items-center justify-center rounded-md transition hover:bg-black/8 active:cursor-grabbing dark:hover:bg-white/10"
                       style={{ color }}
                     >
-                      <Icon size={20} strokeWidth={1.75} />
+                      <Icon size={20} strokeWidth={1.75} style={{ filter: previewFilter }} />
                     </button>
                   ))}
                 </div>
