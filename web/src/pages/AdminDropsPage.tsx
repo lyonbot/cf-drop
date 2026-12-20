@@ -36,6 +36,7 @@ import { Link, useLocation, useRoute } from 'wouter';
 import { toast } from 'sonner';
 import type { EditorType } from '@shared/schemas';
 import { DropPreviewPane } from '@/components/drop/DropPreviewPane';
+import { useStartLive } from '@/hooks/use-start-live';
 import {
   buildFileTree,
   encodeDropFilePath,
@@ -253,33 +254,10 @@ export function AdminDropsPage() {
     });
   }, [items, activeSelection]);
 
-  const startLiveMutation = useMutation({
-    mutationFn: async (input: {
-      fileItemId: string;
-      editorType: EditorType;
-      password?: string;
-    }) => {
-      const res = await api.admin.live.$post({ json: input });
-      const data = await res.json();
-      if (!res.ok) {
-        const errData = data as { error?: string; existingLiveId?: string };
-        if (res.status === 409 && errData.existingLiveId) {
-          return { liveId: errData.existingLiveId, existed: true };
-        }
-        throw new Error(errData.error || t('liveStartFailed'));
-      }
-      return { liveId: (data as { liveId: string }).liveId, existed: false };
-    },
-    onSuccess: (data) => {
+  const startLiveMutation = useStartLive({
+    onSuccess: () => {
       setLiveTarget(null);
       setLivePassword('');
-      queryClient.invalidateQueries({ queryKey: ['admin', 'records'] });
-      queryClient.invalidateQueries({ queryKey: ['admin', 'live'] });
-      toast.success(data.existed ? t('liveEntered') : t('liveCreated'));
-      navigate(`/live/${data.liveId}`);
-    },
-    onError: (err) => {
-      toast.error((err as Error).message || t('liveStartFailed'));
     },
   });
 

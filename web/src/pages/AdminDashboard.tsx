@@ -8,6 +8,7 @@ import {
   FileText,
   FolderKanban,
   HardDrive,
+  Pencil,
   Radio,
   RefreshCw,
 } from 'lucide-react';
@@ -18,6 +19,8 @@ import { NewBoardCard } from '@/components/drop/NewBoardCard';
 import { UploadComposer } from '@/components/drop/UploadComposer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { getRecordDisplayInfo, inferQuickEditType } from '@/components/drop/drop-tree-utils';
+import { useStartLive } from '@/hooks/use-start-live';
 import { api } from '@/lib/api';
 import { formatBytes, formatRelativeTime, formatTime } from '@/lib/format';
 import type { PendingSharePayload } from '@/lib/share-store';
@@ -32,6 +35,7 @@ interface AdminDashboardProps {
 export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardProps) {
   const queryClient = useQueryClient();
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const startLive = useStartLive();
 
   const statsQuery = useQuery({
     queryKey: ['admin', 'stats'],
@@ -183,6 +187,11 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
               const title = firstFile
                 ? firstFile.relativePath.split('/').pop() || firstFile.relativePath
                 : item.slug;
+              const { liveFile } = getRecordDisplayInfo(item);
+              // Without an open Live, single editable files get the same one-click "Edit" as the
+              // drops page (opens a Live room and enters it). Multi-file drops stay on the drops page.
+              const editFile = !liveFile && item.files.length === 1 ? item.files[0] : null;
+              const editType = editFile ? inferQuickEditType(editFile) : null;
               return (
                 <div
                   key={item.id}
@@ -206,6 +215,34 @@ export function AdminDashboard({ pendingShare, onClearShare }: AdminDashboardPro
                     </span>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
+                    {liveFile?.activeLiveId ? (
+                      <Button
+                        asChild
+                        variant="secondary"
+                        size="sm"
+                        className="h-7 gap-1 px-2 text-xs"
+                        data-testid={`recent-enter-live-${item.id}`}
+                      >
+                        <Link href={`/live/${liveFile.activeLiveId}`}>
+                          <Activity className="h-3.5 w-3.5 text-emerald-500" />
+                          {t('enterLive')}
+                        </Link>
+                      </Button>
+                    ) : editFile && editType ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={tc('edit')}
+                        title={tc('edit')}
+                        disabled={startLive.isPending}
+                        data-testid={`recent-edit-${item.id}`}
+                        onClick={() => startLive.mutate({ fileItemId: editFile.id, editorType: editType })}
+                        className="h-7 w-7"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                    ) : null}
                     <Button
                       type="button"
                       variant="ghost"

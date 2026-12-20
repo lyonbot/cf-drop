@@ -16,6 +16,7 @@ export const t = defineMessages({
     fileCount: ({ n }) => (n === 1 ? '1 file' : `${n} files`),
     copyLink: 'Copy link',
     open: 'Open',
+    enterLive: 'Join Live',
   },
   zh: {
     linkCopied: '链接已复制',
@@ -32,6 +33,7 @@ export const t = defineMessages({
     fileCount: '{n} 文件',
     copyLink: '复制链接',
     open: '打开',
+    enterLive: '进入 Live',
   },
   ja: {
     linkCopied: 'リンクをコピーしました',
@@ -48,5 +50,6 @@ export const t = defineMessages({
     fileCount: '{n} ファイル',
     copyLink: 'リンクをコピー',
     open: '開く',
+    enterLive: 'Live に参加',
   },
 });
