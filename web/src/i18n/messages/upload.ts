@@ -65,7 +65,7 @@ export const t = defineMessages({
       'Anonymous drops are enabled, so you can send text or files straight from the command line with curl.',
     curlDescAnonAdmin:
       'Anonymous requests need no Authorization header, but they only work while anonymous upload is on.',
-    curlAnonExample: 'Anonymous example (no auth header)',
+    curlAnonExample: 'Anonymous',
     curlAnonOff: 'Anonymous upload is off, so these requests will be rejected.',
     curlAnonUnavailable:
       'Anonymous upload has expired or used up its quota, so these requests will be rejected.',
@@ -147,7 +147,7 @@ export const t = defineMessages({
     curlDescAdmin: '使用命令行通过 API 投递纯文本或文件；管理员请求需携带 Authorization 请求头。',
     curlDescAnon: '匿名投递开启时，可直接通过 curl 命令行投递纯文本或文件。',
     curlDescAnonAdmin: '匿名请求不需要 Authorization 请求头，但只在匿名上传开启时可用。',
-    curlAnonExample: '匿名示例（不带鉴权请求头）',
+    curlAnonExample: '匿名',
     curlAnonOff: '匿名上传还没开启，这些请求现在会被拒绝。',
     curlAnonUnavailable: '匿名上传已到期或额度已用完，这些请求现在会被拒绝。',
     curlAnonEnable: '去设置页开启',
@@ -229,7 +229,7 @@ export const t = defineMessages({
       '匿名での送信が有効なため、curl を使ってコマンドラインから直接テキストやファイルを送信できます。',
     curlDescAnonAdmin:
       '匿名リクエストには Authorization ヘッダーは不要ですが、匿名アップロードが有効な間だけ使えます。',
-    curlAnonExample: '匿名の例（認証ヘッダーなし）',
+    curlAnonExample: '匿名',
     curlAnonOff: '匿名アップロードが無効なため、このリクエストは拒否されます。',
     curlAnonUnavailable:
       '匿名アップロードの期限が切れたか容量を使い切ったため、このリクエストは拒否されます。',
