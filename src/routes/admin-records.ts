@@ -2,7 +2,7 @@ import { zValidator } from '@hono/zod-validator';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { BatchDeleteSchema, RecordPatchSchema } from '../../shared/schemas';
-import { createDb } from '../db';
+import { createDb, executeInChunks, queryInChunks } from '../db';
 import type { AppEnv } from '../env';
 import {
   adminGuard,
@@ -27,11 +27,13 @@ async function deleteRecordsCascade(
   const db = createDb(c.env.DB);
   if (recordIds.length === 0) return { deletedCount: 0, deletedR2Keys: 0 };
 
-  const files = await db
-    .selectFrom('file_items')
-    .select(['id', 'r2_key', 'r2_upload_id', 'upload_status'])
-    .where('record_id', 'in', recordIds)
-    .execute();
+  const files = await queryInChunks(recordIds, (chunk) =>
+    db
+      .selectFrom('file_items')
+      .select(['id', 'r2_key', 'r2_upload_id', 'upload_status'])
+      .where('record_id', 'in', chunk)
+      .execute()
+  );
 
   for (const f of files) {
     if (f.r2_upload_id && f.upload_status === 'uploading') {
@@ -41,15 +43,14 @@ async function deleteRecordsCascade(
     }
   }
 
-  const fileIds = files.map((f) => f.id);
-  const liveChats =
-    fileIds.length > 0
-      ? await db
-          .selectFrom('live_sessions')
-          .select(['id', 'chat_r2_key'])
-          .where('file_item_id', 'in', fileIds)
-          .execute()
-      : [];
+  const liveChats = await queryInChunks(recordIds, (chunk) =>
+    db
+      .selectFrom('live_sessions')
+      .innerJoin('file_items', 'file_items.id', 'live_sessions.file_item_id')
+      .select(['live_sessions.id', 'live_sessions.chat_r2_key'])
+      .where('file_items.record_id', 'in', chunk)
+      .execute()
+  );
 
   const keysToDelete = [
     ...files.map((f) => f.r2_key),
@@ -57,13 +58,17 @@ async function deleteRecordsCascade(
   ];
 
   const deletedR2Keys = await deleteR2Keys(c.env.MY_BUCKET, keysToDelete);
-  const delRes = await db
-    .deleteFrom('upload_records')
-    .where('id', 'in', recordIds)
-    .executeTakeFirst();
+  let deletedCount = 0;
+  await executeInChunks(recordIds, async (chunk) => {
+    const delRes = await db
+      .deleteFrom('upload_records')
+      .where('id', 'in', chunk)
+      .executeTakeFirst();
+    deletedCount += Number(delRes.numDeletedRows ?? 0);
+  });
 
   return {
-    deletedCount: Number(delRes.numDeletedRows ?? 0),
+    deletedCount,
     deletedR2Keys,
   };
 }
@@ -125,27 +130,32 @@ export const adminRecordsRoutes = new Hono<AppEnv>()
     const total = Number(countRow?.cnt ?? 0);
 
     const recordIds = records.map((r) => r.id);
-    const files =
-      recordIds.length > 0
-        ? await db
-            .selectFrom('file_items')
-            .selectAll()
-            .where('record_id', 'in', recordIds)
-            .where('upload_status', '=', 'completed')
-            .orderBy('relative_path', 'asc')
-            .execute()
-        : [];
-
-    const fileIds = files.map((f) => f.id);
-    const activeLives =
-      fileIds.length > 0
-        ? await db
-            .selectFrom('live_sessions')
-            .select(['id', 'file_item_id', 'editor_type', 'status'])
-            .where('file_item_id', 'in', fileIds)
-            .where('status', '=', 'active')
-            .execute()
-        : [];
+    const [files, activeLives] = await Promise.all([
+      queryInChunks(recordIds, (chunk) =>
+        db
+          .selectFrom('file_items')
+          .selectAll()
+          .where('record_id', 'in', chunk)
+          .where('upload_status', '=', 'completed')
+          .orderBy('relative_path', 'asc')
+          .execute()
+      ),
+      queryInChunks(recordIds, (chunk) =>
+        db
+          .selectFrom('live_sessions')
+          .innerJoin('file_items', 'file_items.id', 'live_sessions.file_item_id')
+          .select([
+            'live_sessions.id',
+            'live_sessions.file_item_id',
+            'live_sessions.editor_type',
+            'live_sessions.status',
+          ])
+          .where('file_items.record_id', 'in', chunk)
+          .where('file_items.upload_status', '=', 'completed')
+          .where('live_sessions.status', '=', 'active')
+          .execute()
+      ),
+    ]);
 
     const liveByFileId = new Map(activeLives.map((l) => [l.file_item_id, l]));
     const filesByRecordId = new Map<
@@ -329,29 +339,35 @@ export const adminRecordsRoutes = new Hono<AppEnv>()
     }
 
     const db = createDb(c.env.DB);
-    const records = await db
-      .selectFrom('upload_records')
-      .select(['id', 'slug'])
-      .where('id', 'in', ids)
-      .where('status', '=', 'active')
-      .execute();
+    const records = await queryInChunks(ids, (chunk) =>
+      db
+        .selectFrom('upload_records')
+        .select(['id', 'slug'])
+        .where('id', 'in', chunk)
+        .where('status', '=', 'active')
+        .execute()
+    );
 
     if (records.length === 0) {
       return c.json({ error: 'No matching records found' }, 404);
     }
 
     const slugByRecordId = new Map(records.map((r) => [r.id, r.slug]));
-    const files = await db
-      .selectFrom('file_items')
-      .select(['record_id', 'relative_path', 'r2_key', 'size_bytes', 'updated_at'])
-      .where(
-        'record_id',
-        'in',
-        records.map((r) => r.id)
+    const files = (
+      await queryInChunks(
+        records.map((r) => r.id),
+        (chunk) =>
+          db
+            .selectFrom('file_items')
+            .select(['record_id', 'relative_path', 'r2_key', 'size_bytes', 'updated_at'])
+            .where('record_id', 'in', chunk)
+            .where('upload_status', '=', 'completed')
+            .orderBy('relative_path', 'asc')
+            .execute()
       )
-      .where('upload_status', '=', 'completed')
-      .orderBy('relative_path', 'asc')
-      .execute();
+    ).sort((a, b) =>
+      a.relative_path < b.relative_path ? -1 : a.relative_path > b.relative_path ? 1 : 0
+    );
 
     const tarFiles: TarballFile[] = files
       .filter((f) => !f.relative_path.startsWith('.tldraw-assets/'))

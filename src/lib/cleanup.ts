@@ -1,4 +1,4 @@
-import { createDb } from '../db';
+import { createDb, executeInChunks, queryInChunks } from '../db';
 import type { Env } from '../env';
 import { deleteR2Keys } from './r2';
 import { releaseAnonQuota } from './settings';
@@ -28,12 +28,14 @@ export async function cleanupExpiredUploads(
   }
 
   const affectedRecordIds = Array.from(new Set(expiredFiles.map((f) => f.record_id)));
-  const pendingRecords = await db
-    .selectFrom('upload_records')
-    .select(['id', 'is_anon', 'anon_epoch', 'status'])
-    .where('id', 'in', affectedRecordIds)
-    .where('status', '=', 'pending')
-    .execute();
+  const pendingRecords = await queryInChunks(affectedRecordIds, (chunk) =>
+    db
+      .selectFrom('upload_records')
+      .select(['id', 'is_anon', 'anon_epoch', 'status'])
+      .where('id', 'in', chunk)
+      .where('status', '=', 'pending')
+      .execute()
+  );
 
   const pendingRecordMap = new Map(pendingRecords.map((r) => [r.id, r]));
 
@@ -91,11 +93,13 @@ export async function cleanupExpiredUploads(
     .filter((f) => !pendingRecordMap.has(f.record_id))
     .map((f) => f.id);
   if (leftoverIds.length > 0) {
-    await db
-      .updateTable('file_items')
-      .set({ upload_status: 'aborted', r2_upload_id: null, updated_at: now })
-      .where('id', 'in', leftoverIds)
-      .execute();
+    await executeInChunks(leftoverIds, async (chunk) => {
+      await db
+        .updateTable('file_items')
+        .set({ upload_status: 'aborted', r2_upload_id: null, updated_at: now })
+        .where('id', 'in', chunk)
+        .execute();
+    });
   }
 
   return {
