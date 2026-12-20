@@ -105,7 +105,8 @@ function putPipe(pipeId: string, body: string) {
 async function settle(page: Page) {
   // Hide toasts so they don't cover the shot, then let fonts, previews and Mermaid finish.
   await page.addStyleTag({ content: '[data-sonner-toaster]{display:none !important}' });
-  await page.waitForLoadState('networkidle').catch(() => {});
+  // Bounded: Live and Pipe pages keep a socket / stream open, so the network never goes idle.
+  await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {});
   await page.waitForTimeout(1500);
 }
 
