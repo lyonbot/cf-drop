@@ -17,6 +17,243 @@
         if (dark) document.documentElement.classList.add('dark');
       } catch (e) {}
     </script>
+    <script>
+      // Boot guard. Plain ES5 inlined here on purpose: it must still run when the app bundle
+      // can't (an old cached copy of the app fails, a lazy chunk is gone after a deploy, the
+      // React tree is torn down by an uncaught error). When the app looks broken it shows a
+      // button that unregisters the service worker, clears Cache Storage and reloads.
+      (function () {
+        var MOUNT_TIMEOUT = 12000;
+        var CHUNK_ERROR =
+          /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Unable to preload CSS|ChunkLoadError|Loading (CSS )?chunk .* failed/i;
+        var TEXT = {
+          en: {
+            error: "cf-drop didn't load properly.",
+            slow: 'cf-drop is taking longer than usual to load.',
+            hint: 'The copy saved on this device may be out of date.',
+            offline: "You're offline. Connect to the internet, then reload.",
+            reload: 'Clear cache and reload',
+            busy: 'Clearing…',
+            dismiss: 'Dismiss',
+          },
+          zh: {
+            error: 'cf-drop 没能正常加载。',
+            slow: 'cf-drop 加载得比平时慢。',
+            hint: '这台设备上缓存的版本可能已经过期。',
+            offline: '当前处于离线状态，请联网后再刷新。',
+            reload: '清除缓存并刷新',
+            busy: '正在清除…',
+            dismiss: '关闭',
+          },
+          ja: {
+            error: 'cf-drop を正しく読み込めませんでした。',
+            slow: 'cf-drop の読み込みにいつもより時間がかかっています。',
+            hint: 'この端末に保存されている古いバージョンが原因かもしれません。',
+            offline: 'オフラインです。インターネットに接続してから再読み込みしてください。',
+            reload: 'キャッシュを消去して再読み込み',
+            busy: '消去中…',
+            dismiss: '閉じる',
+          },
+        };
+        var shown = false;
+        var mounted = false;
+
+        // Same rule as web/src/i18n/locale.ts: localStorage override, then browser languages.
+        function pickText() {
+          var tags = [];
+          try {
+            tags.push(localStorage.getItem('cf-drop-lang'));
+          } catch (e) {}
+          tags = tags.concat(navigator.languages || [navigator.language]);
+          for (var i = 0; i < tags.length; i++) {
+            var p = String(tags[i] || '').toLowerCase().split(/[-_]/)[0];
+            if (TEXT[p]) return TEXT[p];
+          }
+          return TEXT.en;
+        }
+
+        function appMounted() {
+          var root = document.getElementById('root');
+          return !!(root && root.firstElementChild);
+        }
+
+        function sameOrigin(url) {
+          return typeof url === 'string' && url.indexOf(location.origin + '/') === 0;
+        }
+
+        function forceRefresh(button, text) {
+          button.disabled = true;
+          button.textContent = text.busy;
+          var jobs = [];
+          try {
+            if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+              jobs.push(
+                navigator.serviceWorker.getRegistrations().then(function (regs) {
+                  return Promise.all(
+                    regs.map(function (r) {
+                      return r.unregister();
+                    })
+                  );
+                })
+              );
+            }
+          } catch (e) {}
+          try {
+            if (window.caches) {
+              jobs.push(
+                caches.keys().then(function (keys) {
+                  return Promise.all(
+                    keys.map(function (k) {
+                      return caches.delete(k);
+                    })
+                  );
+                })
+              );
+            }
+          } catch (e) {}
+          var reloaded = false;
+          function reload() {
+            if (reloaded) return;
+            reloaded = true;
+            location.reload();
+          }
+          Promise.all(
+            jobs.map(function (p) {
+              return p.catch(function () {});
+            })
+          ).then(reload, reload);
+          setTimeout(reload, 5000);
+        }
+
+        function show(reason) {
+          if (shown) return;
+          if (!document.body) {
+            document.addEventListener('DOMContentLoaded', function () {
+              show(reason);
+            });
+            return;
+          }
+          shown = true;
+          var text = pickText();
+          var dark = document.documentElement.classList.contains('dark');
+          var fg = dark ? '#f4f4f5' : '#18181b';
+          var muted = dark ? '#a1a1aa' : '#71717a';
+          var card = dark ? '#27272a' : '#ffffff';
+          var border = dark ? '#3f3f46' : '#e4e4e7';
+          // Blank page: cover it. App still on screen: a bar at the bottom it can be dismissed from.
+          var blank = !appMounted();
+
+          var box = document.createElement('div');
+          box.id = 'cf-drop-boot-guard';
+          box.setAttribute('role', 'alert');
+          box.style.cssText = blank
+            ? 'position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px;background:' +
+              (dark ? '#171717' : '#fafafa')
+            : 'position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483647;display:flex;justify-content:center;pointer-events:none';
+          var panel = document.createElement('div');
+          panel.style.cssText =
+            'pointer-events:auto;max-width:420px;width:100%;box-sizing:border-box;padding:20px;border-radius:12px;border:1px solid ' +
+            border +
+            ';background:' +
+            card +
+            ';color:' +
+            fg +
+            ';box-shadow:0 4px 16px rgba(0,0,0,.12);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"PingFang SC","Hiragino Sans",sans-serif;text-align:center';
+
+          function line(content, color, weight) {
+            var p = document.createElement('p');
+            p.style.cssText = 'margin:0 0 6px;color:' + color + (weight ? ';font-weight:' + weight : '');
+            p.textContent = content;
+            panel.appendChild(p);
+          }
+          line(reason === 'slow' ? text.slow : text.error, fg, 600);
+          line(text.hint, muted);
+          if (navigator.onLine === false) line(text.offline, muted);
+
+          var actions = document.createElement('div');
+          actions.style.cssText = 'margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap';
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = text.reload;
+          btn.style.cssText =
+            'padding:8px 16px;border-radius:8px;border:0;cursor:pointer;font:inherit;font-weight:500;background:' +
+            fg +
+            ';color:' +
+            card;
+          btn.onclick = function () {
+            forceRefresh(btn, text);
+          };
+          actions.appendChild(btn);
+          if (!blank) {
+            var close = document.createElement('button');
+            close.type = 'button';
+            close.textContent = text.dismiss;
+            close.style.cssText =
+              'padding:8px 16px;border-radius:8px;cursor:pointer;font:inherit;background:transparent;color:' +
+              fg +
+              ';border:1px solid ' +
+              border;
+            close.onclick = function () {
+              box.parentNode && box.parentNode.removeChild(box);
+            };
+            actions.appendChild(close);
+          }
+          panel.appendChild(actions);
+          box.appendChild(panel);
+          document.body.appendChild(box);
+        }
+
+        // Any error while nothing is mounted yet: give the app a moment, then check.
+        function checkSoon(delay) {
+          setTimeout(function () {
+            if (!appMounted()) show('error');
+          }, delay);
+        }
+
+        function onErrorMessage(message) {
+          if (CHUNK_ERROR.test(String(message || ''))) show('error');
+          else if (!appMounted()) checkSoon(1500);
+        }
+
+        // Capture phase also sees load failures of <script> and <link>, which don't bubble.
+        window.addEventListener(
+          'error',
+          function (e) {
+            var t = e.target;
+            if (t && t !== window && t.tagName) {
+              var failedScript = t.tagName === 'SCRIPT' && sameOrigin(t.src);
+              var failedLink = t.tagName === 'LINK' && /stylesheet|modulepreload/i.test(t.rel) && sameOrigin(t.href);
+              if (failedScript || failedLink) show('error');
+              return;
+            }
+            onErrorMessage(e.message || (e.error && e.error.message));
+          },
+          true
+        );
+        window.addEventListener('unhandledrejection', function (e) {
+          var r = e.reason;
+          onErrorMessage(r && r.message ? r.message : r);
+        });
+        // Vite fires this when a lazy chunk (or its CSS) can't be preloaded.
+        window.addEventListener('vite:preloadError', function () {
+          show('error');
+        });
+
+        setTimeout(function () {
+          if (!appMounted()) show('slow');
+        }, MOUNT_TIMEOUT);
+
+        // React empties #root when an uncaught render error tears the whole tree down.
+        document.addEventListener('DOMContentLoaded', function () {
+          var root = document.getElementById('root');
+          if (!root || !window.MutationObserver) return;
+          new MutationObserver(function () {
+            if (appMounted()) mounted = true;
+            else if (mounted) checkSoon(300);
+          }).observe(root, { childList: true });
+        });
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
